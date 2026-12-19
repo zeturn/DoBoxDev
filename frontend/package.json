@@ -11,7 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@zeturn/watercolor-react": "^1.1.46",
+    "@zeturn/watercolor-react": "^2.0.1",
     "axios": "^1.21.0",
     "lucide-react": "^1.72.0",
     "react": "^19.3.0",
