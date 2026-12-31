@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ancestors, isHiddenPath, isWithin, joinPath, movedPath, parseOSC7, relativeWorkspaceDir, validName } from '../src/paths.ts'
 import { invalidateListings, moveExpansion, removeExpansion, visibleRows } from '../src/tree.ts'
-import { countChanges, formatDuration, splitDiff, stepsSummary, taskParts, type TaskEvent } from '../src/taskView.ts'
+import { countChanges, formatDuration, relativeTime, splitDiff, stepsSummary, taskParts, type TaskEvent } from '../src/taskView.ts'
 import { deleteTabs, nextActive, renameTabs, type DocumentTab } from '../src/documents.ts'
 
 test('workspace paths preserve segment boundaries and reject invalid names', () => {
@@ -76,6 +76,7 @@ test('AI steps between two messages become one line, and a started command disap
   assert.equal(stepsSummary([events[6]]), 'Tried to edit')
   assert.equal(formatDuration(160_000), '2m 40s')
   assert.equal(formatDuration(NaN), '0s')
+  assert.deepEqual([-5000, NaN, 59_000, 61_000, 3_600_000, 86_400_000 * 2.5].map(relativeTime), ['now', 'now', 'now', '1 min', '1 h', '2 d'])
 })
 
 test('changed lines are counted per file without the file header', () => {

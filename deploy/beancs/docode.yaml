@@ -42,7 +42,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: http
-          image: registry.beancs.com/hollowdata/docode-workspaces@sha256:5ccbaecbbe71d9b4486c148945a03b40c2adc700a2fc1f538fb7470dea7ad1ed
+          image: registry.beancs.com/hollowdata/docode-workspaces@sha256:48f9a0d6949de441099357ed4e4e2a7a8320f439fe7f487014821deced9343e4
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

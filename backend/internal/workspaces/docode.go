@@ -111,6 +111,7 @@ func (d *DoCode) request(ctx context.Context, client *http.Client, method, endpo
 
 type taskInput struct {
 	ID          string `json:"id"`
+	ChatID      string `json:"chat_id,omitempty"`
 	Instruction string `json:"instruction"`
 	Model       string `json:"model"`
 }
@@ -129,6 +130,14 @@ type taskView struct {
 	Checks        *json.RawMessage      `json:"checks,omitempty"`
 }
 
+type chatView struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Turns   int    `json:"turns"`
+	Status  string `json:"status"`
+	Updated string `json:"updated_at"`
+}
+
 type taskEvent struct {
 	Index    int    `json:"index"`
 	Type     string `json:"type"`
@@ -144,10 +153,16 @@ type taskDetail struct {
 }
 
 func (d *DoCode) service(ctx context.Context, method, path, owner, workspace, after string, payload any, result any) int {
-	query := url.Values{"owner": {owner}, "workspace_id": {workspace}}
+	query := url.Values{}
 	if after != "" {
 		query.Set("after", after)
 	}
+	return d.serviceQuery(ctx, method, path, owner, workspace, query, payload, result)
+}
+
+func (d *DoCode) serviceQuery(ctx context.Context, method, path, owner, workspace string, query url.Values, payload any, result any) int {
+	query.Set("owner", owner)
+	query.Set("workspace_id", workspace)
 	var body []byte
 	if payload != nil {
 		body, _ = json.Marshal(payload)
@@ -198,6 +213,25 @@ func (s *server) registerDoCode(mux *http.ServeMux) {
 		"GET /api/workspaces/{id}/tasks/{task}", "POST /api/workspaces/{id}/tasks/{task}/cancel"} {
 		mux.HandleFunc(route, s.protected(s.tasks))
 	}
+	mux.HandleFunc("GET /api/workspaces/{id}/chats", s.protected(s.chats))
+}
+
+func (s *server) chats(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+	d, id := s.docode, r.PathValue("id")
+	if d == nil {
+		taskError(w, 404)
+		return
+	}
+	if err := d.sandbox.owned(r.Context(), owner, id); err != nil {
+		s.reply(w, nil, err, 200)
+		return
+	}
+	chats := []chatView{}
+	if status := d.service(r.Context(), "GET", "/chats", owner, id, "", nil, &chats); status != 200 {
+		taskError(w, status)
+		return
+	}
+	writeJSON(w, 200, chats)
 }
 
 func (s *server) tasks(w http.ResponseWriter, r *http.Request, account Account, owner string) {
@@ -216,8 +250,16 @@ func (s *server) tasks(w http.ResponseWriter, r *http.Request, account Account, 
 		return
 	}
 	if task == "" {
-		var tasks []taskView
-		status := d.service(r.Context(), "GET", "/tasks", owner, id, "", nil, &tasks)
+		tasks, query, limit := []taskView{}, url.Values{}, 20
+		if chat := r.URL.Query().Get("chat"); chat != "" {
+			if !fileops.TaskID.MatchString(chat) {
+				taskError(w, 404)
+				return
+			}
+			query.Set("chat_id", chat)
+			limit = 50
+		}
+		status := d.serviceQuery(r.Context(), "GET", "/tasks", owner, id, query, nil, &tasks)
 		if status != 200 {
 			taskError(w, status)
 			return
@@ -225,7 +267,7 @@ func (s *server) tasks(w http.ResponseWriter, r *http.Request, account Account, 
 		for _, row := range tasks {
 			d.observe(owner, id, row)
 		}
-		writeJSON(w, 200, tasks[:min(20, len(tasks))])
+		writeJSON(w, 200, tasks[:min(limit, len(tasks))])
 		return
 	}
 	var detail taskDetail
@@ -260,6 +302,7 @@ func (s *server) startTask(w http.ResponseWriter, r *http.Request, account Accou
 	var input taskInput
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || !fileops.TaskID.MatchString(input.ID) ||
+		(input.ChatID != "" && !fileops.TaskID.MatchString(input.ChatID)) ||
 		strings.TrimSpace(input.Instruction) == "" || utf8.RuneCountInString(input.Instruction) > 8000 {
 		writeError(w, 400, "Enter a task ID and an instruction between 1 and 8,000 characters.")
 		return

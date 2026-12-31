@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Bot, Play, Square, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowUpRight, Bot, MessageSquarePlus, Play, Square, X } from 'lucide-react'
 import { api, workspacePath } from './api'
 import { readPreference, writePreference } from './session'
 import { Alert, Button, ErrorMessage, IconButton, LinkButton, Loading, Select, TextField } from './ui'
+import { ChatList } from './ChatList'
 import { TaskRecord } from './TaskRecord'
-import type { TaskEvent } from './taskView'
+import type { Chat, TaskEvent } from './taskView'
 import './ai.css'
 
 export interface ModelState {
@@ -15,6 +16,7 @@ export interface ModelState {
 
 export interface Task {
   id: string
+  chat_id: string
   instruction: string
   model: string
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'stopped'
@@ -54,7 +56,10 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   const base = workspacePath(id, '/tasks')
   const [tasks, setTasks] = useState<Task[]>([])
   const [details, setDetails] = useState<Record<string, Detail>>({})
-  const [selected, setSelected] = useState('')
+  const [chats, setChats] = useState<Chat[]>([])
+  // undefined: the list of chats. '': a new chat.
+  const [chat, setChat] = useState<string>()
+  const [chatLoading, setChatLoading] = useState(false)
   const [instruction, setInstruction] = useState('')
   const [model, setModel] = useState(() => readPreference('ai.model', ''))
   const [historyLoading, setHistoryLoading] = useState(true)
@@ -64,13 +69,21 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   const [busy, setBusy] = useState(false)
   const [needsSave, setNeedsSave] = useState(false)
   const action = useRef<AbortController | undefined>(undefined)
-  const requestID = useRef({ value: newID(), instruction: '', model: '' })
+  const requestID = useRef({ value: newID(), instruction: '', model: '', chat: '' })
+  const body = useRef<HTMLDivElement>(null)
+  const atEnd = useRef(true)
+  const failed = useRef(new Set<string>())
+  const started = useRef(false)
   const callbacks = useRef({ onRunning, onFinished })
   callbacks.current = { onRunning, onFinished }
   const active = tasks.find(taskRunning)
   const activeID = active?.id
-  const selection = (tasks.some(task => task.id === selected) ? selected : '') || activeID || tasks[0]?.id
-  const current = selection ? details[selection] : undefined
+  const turns = chat ? tasks.filter(task => task.chat_id === chat).reverse() : []
+  const elsewhere = active && active.chat_id !== chat ? active : undefined
+  const title = turns[0]?.instruction ?? chats.find(item => item.id === chat)?.title ?? 'New chat'
+  // The newest turn whose steps are not here yet. They load one after the other.
+  const missing = visible ? [...turns].reverse().find(task => task.id !== activeID && !failed.current.has(task.id)
+    && (!details[task.id] || (taskRunning(details[task.id].task) && !taskRunning(task))))?.id : undefined
   const tracked = useRef(new Set<string>())
   const chosenModel = models.models.some(item => item.id === model) ? model : models.models[0]?.id ?? ''
 
@@ -86,27 +99,52 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
       const old = previous.find(task => task.id === detail.task.id)
       if (old && !taskRunning(old) && taskRunning(detail.task)) return previous
       return [detail.task, ...previous.filter(task => task.id !== detail.task.id)]
-        .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
     })
+  }
+
+  function acceptList(items: Task[]) {
+    setTasks(previous => {
+      const merged = new Map(previous.map(task => [task.id, task]))
+      for (const task of items) {
+        const old = merged.get(task.id)
+        if (!old || taskRunning(old) || !taskRunning(task)) merged.set(task.id, task)
+      }
+      return [...merged.values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
+    })
+  }
+
+  function openChat(id: string | undefined) {
+    setChat(id)
+    setError('')
+    setNeedsSave(false)
+    failed.current.clear()
+    atEnd.current = true
   }
 
   useEffect(() => {
     const request = new AbortController()
-    api<Task[]>(base, { signal: request.signal }).then(items => {
-      if (!request.signal.aborted) {
-        setHistoryLoading(false)
-        setTasks(previous => {
-          const merged = new Map(previous.map(task => [task.id, task]))
-          for (const task of items) {
-            const old = merged.get(task.id)
-            if (!old || taskRunning(old) || !taskRunning(task)) merged.set(task.id, task)
-          }
-          return [...merged.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 20)
-        })
-      }
+    Promise.all([api<Task[]>(base, { signal: request.signal }), api<Chat[]>(workspacePath(id, '/chats'), { signal: request.signal })]).then(([items, list]) => {
+      if (request.signal.aborted) return
+      setHistoryLoading(false)
+      acceptList(items)
+      setChats(list)
+      const running = items.find(taskRunning)
+      if (!started.current && running) setChat(running.chat_id)
+      started.current = true
     }).catch(err => { if (!request.signal.aborted) { setHistoryLoading(false); setError(err.message) } })
     return () => request.abort()
-  }, [base, visible, historyVersion])
+  }, [base, id, visible, historyVersion, activeID])
+
+  useEffect(() => {
+    if (!chat) { setChatLoading(false); return }
+    const request = new AbortController()
+    setChatLoading(true)
+    api<Task[]>(base + '?chat=' + chat, { signal: request.signal }).then(items => {
+      if (!request.signal.aborted) { acceptList(items); setChatLoading(false) }
+    }).catch(err => { if (!request.signal.aborted) { setChatLoading(false); setError(err.message) } })
+    return () => request.abort()
+  }, [base, chat, historyVersion])
 
   useEffect(() => {
     for (const task of tasks) {
@@ -167,13 +205,18 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   }, [activeID, base])
 
   useEffect(() => {
-    if (!selection || selection === activeID || !visible) return
+    if (!missing) return
     const request = new AbortController()
-    api<Detail>(`${base}/${selection}`, { signal: request.signal }).then(detail => {
+    api<Detail>(`${base}/${missing}`, { signal: request.signal }).then(detail => {
       if (!request.signal.aborted) accept(detail)
-    }).catch(err => { if (!request.signal.aborted) setError(err.message) })
+    }).catch(err => { if (!request.signal.aborted) { failed.current.add(missing); setError(err.message) } })
     return () => request.abort()
-  }, [selection, activeID, visible, base])
+  }, [missing, base])
+
+  // Follow the newest text unless the user scrolled up.
+  useLayoutEffect(() => {
+    if (chat && atEnd.current && body.current) body.current.scrollTop = body.current.scrollHeight
+  }, [chat, tasks, details, visible])
 
   useEffect(() => () => action.current?.abort(), [])
 
@@ -191,22 +234,24 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
         return
       }
       if (request.signal.aborted) return
-      if (requestID.current.instruction !== text || requestID.current.model !== chosenModel) {
-        requestID.current = { value: newID(), instruction: text, model: chosenModel }
+      const target = chat ?? ''
+      if (requestID.current.instruction !== text || requestID.current.model !== chosenModel || requestID.current.chat !== target) {
+        requestID.current = { value: newID(), instruction: text, model: chosenModel, chat: target }
       }
       const task = await api<Task>(base, {
         method: 'POST', signal: request.signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: requestID.current.value, instruction: text, model: chosenModel }),
+        body: JSON.stringify({ id: requestID.current.value, instruction: text, model: chosenModel, ...(chat ? { chat_id: chat } : {}) }),
       })
       if (request.signal.aborted) return
       accept({ task, events: [] })
-      setSelected(task.id)
+      atEnd.current = true
+      setChat(task.chat_id)
       writePreference('ai.model', chosenModel)
       setModel(chosenModel)
       if (!taskRunning(task)) callbacks.current.onFinished(task)
       setNeedsSave(false)
       setInstruction('')
-      requestID.current = { value: newID(), instruction: '', model: '' }
+      requestID.current = { value: newID(), instruction: '', model: '', chat: '' }
     } catch (err) {
       if (!request.signal.aborted) setError((err as Error).message)
     } finally {
@@ -233,26 +278,34 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
     }
   }
 
-  return <aside className="ws-ai" aria-label="DoCode AI" hidden={!visible} data-idle={!historyLoading && !error && tasks.length === 0 && models.state === "ready" || undefined}>
+  const empty = !historyLoading && !error && (chat === '' || (chat === undefined && chats.length === 0)) && models.state === 'ready'
+  const placeholder = chat ? 'Ask for a follow-up' : 'Ask for a change'
+  return <aside className="ws-ai" aria-label="DoCode AI" hidden={!visible} data-idle={empty || undefined}>
     <header className="ws-ai-header">
-      <Bot size={18} /><h2>DoCode</h2>
+      {chat === undefined ? <><Bot size={18} /><h2>Chats</h2></> : <>
+        <IconButton icon={ArrowLeft} label="All chats" onClick={() => openChat(undefined)} />
+        <h2 className="ws-truncate" title={title}>{title}</h2></>}
+      {chat !== '' && <IconButton icon={MessageSquarePlus} label="New chat" onClick={() => openChat('')} />}
       <IconButton icon={X} label="Close AI panel" onClick={close} />
     </header>
-    {tasks.length > 0 && <div className="ws-ai-history">
-      <Select label="Task history" value={selection ?? ''} onChange={setSelected}
-        options={tasks.map(task => ({ value: task.id, label: task.instruction.slice(0, 80) + ' · ' + statusLabel(task) }))} />
-    </div>}
-    <div className="ws-ai-body">
+    <div className="ws-ai-body" ref={body} onScroll={event => {
+      const box = event.currentTarget
+      atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60
+    }}>
       {error && <><ErrorMessage error={error} clear={() => setError('')} />
-        <Button tone="ghost" onClick={() => { setError(''); retryHistory(value => value + 1) }}>Refresh tasks</Button></>}
-      {current && <TaskRecord key={current.task.id} task={current.task} events={current.events} now={now} openFile={openFile} />}
-      {!current && (historyLoading || selection) && !error && <Loading block label={selection ? 'Loading task…' : 'Loading tasks…'} />}
-      {!tasks.length && !historyLoading && !error && models.state === 'ready' && <div className="ws-ai-examples">
+        <Button tone="ghost" onClick={() => { setError(''); failed.current.clear(); retryHistory(value => value + 1) }}>Refresh chats</Button></>}
+      {chat === undefined && chats.length > 0 && <ChatList chats={chats} open={openChat} />}
+      {turns.map((task, index) => <TaskRecord key={task.id} task={!details[task.id] || (taskRunning(details[task.id].task) && !taskRunning(task)) ? task : details[task.id].task}
+        events={details[task.id]?.events ?? []} now={now} latest={index === turns.length - 1} openFile={openFile} />)}
+      {((historyLoading && !chats.length) || (chat && chatLoading && !turns.length)) && !error && <Loading block label="Loading chats…" />}
+      {empty && <div className="ws-ai-examples">
         <h3>Try an instruction</h3>
         {examples.map(example => <Button key={example} icon={ArrowUpRight} tone="ghost" onClick={() => setInstruction(example)}>{example}</Button>)}
       </div>}
     </div>
-    <form className="ws-ai-form" onSubmit={event => { event.preventDefault(); void (activeID ? stop() : run()) }}>
+    <form className="ws-ai-form" onSubmit={event => { event.preventDefault(); void (activeID && !elsewhere ? stop() : run()) }}>
+      {elsewhere && <div className="ws-ai-elsewhere"><span>AI is working in another chat.</span>
+        <Button tone="ghost" onClick={() => openChat(elsewhere.chat_id)}>Open it</Button></div>}
       {models.state !== 'ready' && <Alert severity={models.state === 'unavailable' ? 'warning' : 'info'}>
         {models.state === 'sign_in' && <p>Sign in again to use AI.</p>}
         {models.state === 'connect' && <p>Connect your APICred account.</p>}
@@ -264,8 +317,8 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
           <Button tone="ghost" onClick={checkModels}>Check again</Button>
         </div>
       </Alert>}
-      {models.state === 'ready' && <TextField label="Instruction" value={instruction} maxLength={8000} rows={3} multiline
-        disabled={busy || Boolean(activeID)} placeholder="Ask for a change" onChange={setInstruction}
+      {models.state === 'ready' && <TextField aria-label="Instruction" value={instruction} maxLength={8000} rows={3} multiline
+        disabled={busy || Boolean(activeID)} placeholder={placeholder} onChange={setInstruction}
         onKeyDown={event => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void run() }
         }} />}
@@ -273,10 +326,10 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
         {models.state === 'ready' && <Select ariaLabel="AI model" value={chosenModel} disabled={busy || Boolean(activeID)}
           onChange={value => { setModel(value); writePreference('ai.model', value) }}
           options={models.models.map(item => ({ value: item.id, label: item.name }))} />}
-        {(models.state === 'ready' || activeID) && <Button tone={activeID ? 'secondary' : 'primary'} type="submit"
-          icon={activeID ? Square : Play} loading={busy}
-          disabled={busy || (!activeID && (saving || !instruction.trim() || !chosenModel))}>
-          {activeID ? 'Stop' : 'Run'}
+        {(models.state === 'ready' || activeID) && <Button tone={activeID && !elsewhere ? 'secondary' : 'primary'} type="submit"
+          icon={activeID && !elsewhere ? Square : Play} loading={busy}
+          disabled={busy || Boolean(elsewhere) || (!activeID && (saving || !instruction.trim() || !chosenModel))}>
+          {activeID && !elsewhere ? 'Stop' : 'Run'}
         </Button>}
       </div>
       {needsSave && dirty && <Alert severity="warning"><div className="ws-ai-controls"><span>Save your changes first.</span>
@@ -291,7 +344,3 @@ const examples = [
   'Explain how to run this project.',
   'Review this workspace for bugs.',
 ]
-
-function statusLabel(task: Task) {
-  return ({ queued: 'Queued', running: 'Running', succeeded: 'Finished', failed: 'Failed', stopped: 'Stopped' })[task.status]
-}

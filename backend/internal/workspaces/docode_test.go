@@ -233,6 +233,64 @@ func TestDoCodeModelStates(t *testing.T) {
 	}
 }
 
+func TestDoCodeChats(t *testing.T) {
+	d, sandbox, cookie := testDoCode(t)
+	chat := strings.Repeat("c", 32)
+	var chatID atomic.Value
+	d.serviceHTTP = testHTTP(func(w http.ResponseWriter, r *http.Request) {
+		query := r.URL.Query()
+		if query.Get("owner") != sandbox.owner || query.Get("workspace_id") != testWorkspace {
+			t.Error("missing scope")
+		}
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/chats":
+			writeJSON(w, 200, []map[string]any{{"id": chat, "title": "First question", "turns": 2, "status": "succeeded", "updated_at": "now", "owner": sandbox.owner}})
+		case r.Method == "GET" && r.URL.Path == "/tasks":
+			if query.Get("chat_id") != chat {
+				t.Errorf("chat: %q", query.Get("chat_id"))
+			}
+			rows := make([]map[string]any, 30)
+			for index := range rows {
+				rows[index] = map[string]any{"id": testTask, "chat_id": chat, "status": "succeeded"}
+			}
+			writeJSON(w, 200, rows)
+		case r.Method == "POST":
+			var payload map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&payload)
+			chatID.Store(payload["chat_id"])
+			payload["status"] = "queued"
+			writeJSON(w, 202, payload)
+		default:
+			w.WriteHeader(404)
+		}
+	})
+	handler := HandlerWithDoCode(d.auth, nil, t.TempDir(), d)
+	base := "/api/workspaces/" + testWorkspace
+	w := callHandler(handler, "GET", base+"/chats", nil, cookie, "")
+	var chats []chatView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &chats) != nil || len(chats) != 1 || chats[0].Turns != 2 || strings.Contains(w.Body.String(), "owner") {
+		t.Fatalf("chats: %d %s", w.Code, w.Body)
+	}
+	w = callHandler(handler, "GET", base+"/tasks?chat="+chat, nil, cookie, "")
+	var tasks []taskView
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tasks) != nil || len(tasks) != 30 || tasks[0].ChatID != chat {
+		t.Fatalf("turns: %d %s", w.Code, w.Body)
+	}
+	for _, path := range []string{base + "/tasks?chat=../x", "/api/workspaces/" + strings.Repeat("f", 32) + "/chats"} {
+		if w := callHandler(handler, "GET", path, nil, cookie, ""); w.Code != 404 {
+			t.Fatalf("%s: %d", path, w.Code)
+		}
+	}
+	body, _ := json.Marshal(taskInput{ID: testTask, ChatID: "wrong", Model: "selected", Instruction: "Go on"})
+	if w := callHandler(handler, "POST", base+"/tasks", body, cookie, ""); w.Code != 400 {
+		t.Fatalf("invalid chat: %d", w.Code)
+	}
+	body, _ = json.Marshal(taskInput{ID: testTask, ChatID: chat, Model: "selected", Instruction: "Go on"})
+	if w := callHandler(handler, "POST", base+"/tasks", body, cookie, ""); w.Code != 202 || chatID.Load() != chat {
+		t.Fatalf("follow-up: %d, chat %v", w.Code, chatID.Load())
+	}
+}
+
 func TestDoCodeTaskAdmissionAndOwnership(t *testing.T) {
 	d, sandbox, cookie := testDoCode(t)
 	var posts atomic.Int32
