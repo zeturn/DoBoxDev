@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ancestors, isHiddenPath, isWithin, joinPath, movedPath, parseOSC7, relativeWorkspaceDir, validName } from '../src/paths.ts'
 import { invalidateListings, moveExpansion, removeExpansion, visibleRows } from '../src/tree.ts'
+import { countChanges, formatDuration, splitDiff, stepsSummary, taskParts, type TaskEvent } from '../src/taskView.ts'
 import { deleteTabs, nextActive, renameTabs, type DocumentTab } from '../src/documents.ts'
 
 test('workspace paths preserve segment boundaries and reject invalid names', () => {
@@ -59,4 +60,28 @@ test('OSC 7 reads encoded and shell paths and reveals only workspace directories
   assert.equal(relativeWorkspaceDir('/workspace'), '.')
   assert.equal(relativeWorkspaceDir('/workspace/src'), 'src')
   assert.equal(relativeWorkspaceDir('/workspace-old'), undefined)
+})
+
+test('AI steps between two messages become one line, and a started command disappears once it is done', () => {
+  const events = ([
+    ['message', 'I will look at the tests first.', null], ['read', '/workspace/a.py', 0], ['read', '/workspace/a.py', 0],
+    ['message', 'Running ls', null], ['command', 'ls', 0], ['message', 'Running tests need a fix.', null],
+    ['edit', 'Apply patch', 2], ['edit', '/workspace/a.py', 0], ['message', 'Running pytest', null], ['check', 'pytest', 0], ['message', 'Running make', null],
+  ] as const).map(([type, title, exit_code], index): TaskEvent => ({ index, type, title, exit_code, detail: '', at: '' }))
+  const { parts, pending } = taskParts(events)
+  assert.deepEqual(parts.map(part => part.kind === 'text' ? part.text : stepsSummary(part.steps)), [
+    'I will look at the tests first.', 'Read a file, ran a command', 'Running tests need a fix.', 'Edited a file, ran a check',
+  ])
+  assert.equal(pending, 'make')
+  assert.equal(stepsSummary([events[6]]), 'Tried to edit')
+  assert.equal(formatDuration(160_000), '2m 40s')
+  assert.equal(formatDuration(NaN), '0s')
+})
+
+test('changed lines are counted per file without the file header', () => {
+  const diff = 'diff --git a/x.sql b/x.sql\n--- a/x.sql\n+++ b/x.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new\n+more\n same\ndiff --git a/n b/n\nnew file mode 100644\n'
+  const sections = splitDiff(diff)
+  assert.deepEqual(sections.map(section => section.title), ['x.sql', 'n'])
+  assert.deepEqual(countChanges(sections[0].lines), { added: 2, removed: 1 })
+  assert.deepEqual(countChanges(sections[1].lines), { added: 0, removed: 0 })
 })

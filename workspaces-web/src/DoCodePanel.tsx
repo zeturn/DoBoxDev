@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Bot, Check, File, Play, Square, X } from 'lucide-react'
+import { ArrowUpRight, Bot, Play, Square, X } from 'lucide-react'
 import { api, workspacePath } from './api'
-import { DiffView } from './DiffView'
 import { readPreference, writePreference } from './session'
 import { Alert, Button, ErrorMessage, IconButton, LinkButton, Loading, Select, TextField } from './ui'
+import { TaskRecord } from './TaskRecord'
+import type { TaskEvent } from './taskView'
 import './ai.css'
 
 export interface ModelState {
@@ -26,15 +27,6 @@ export interface Task {
   diff_truncated: boolean
   verified: boolean
   checks?: { command: string; exit_code: number; output: string }[]
-}
-
-interface TaskEvent {
-  index: number
-  type: 'message' | 'read' | 'edit' | 'command' | 'check' | 'error'
-  title: string
-  detail: string
-  exit_code: number | null
-  at: string
 }
 
 interface Detail { task: Task; events: TaskEvent[] }
@@ -80,7 +72,6 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   const selection = (tasks.some(task => task.id === selected) ? selected : '') || activeID || tasks[0]?.id
   const current = selection ? details[selection] : undefined
   const tracked = useRef(new Set<string>())
-  const elapsed = active ? formatElapsed(now - Date.parse(active.created_at)) : ''
   const chosenModel = models.models.some(item => item.id === model) ? model : models.models[0]?.id ?? ''
 
   function accept(detail: Detail) {
@@ -245,7 +236,6 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   return <aside className="ws-ai" aria-label="DoCode AI" hidden={!visible} data-idle={!historyLoading && !error && tasks.length === 0 && models.state === "ready" || undefined}>
     <header className="ws-ai-header">
       <Bot size={18} /><h2>DoCode</h2>
-      {active && <span className="ws-ai-state" title="Elapsed time">{active.status === 'queued' ? 'Queued' : 'Running'} · {elapsed}</span>}
       <IconButton icon={X} label="Close AI panel" onClick={close} />
     </header>
     {tasks.length > 0 && <div className="ws-ai-history">
@@ -255,7 +245,7 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
     <div className="ws-ai-body">
       {error && <><ErrorMessage error={error} clear={() => setError('')} />
         <Button tone="ghost" onClick={() => { setError(''); retryHistory(value => value + 1) }}>Refresh tasks</Button></>}
-      {current && <TaskRecord key={current.task.id} detail={current} openFile={openFile} />}
+      {current && <TaskRecord key={current.task.id} task={current.task} events={current.events} now={now} openFile={openFile} />}
       {!current && (historyLoading || selection) && !error && <Loading block label={selection ? 'Loading task…' : 'Loading tasks…'} />}
       {!tasks.length && !historyLoading && !error && models.state === 'ready' && <div className="ws-ai-examples">
         <h3>Try an instruction</h3>
@@ -304,52 +294,4 @@ const examples = [
 
 function statusLabel(task: Task) {
   return ({ queued: 'Queued', running: 'Running', succeeded: 'Finished', failed: 'Failed', stopped: 'Stopped' })[task.status]
-}
-
-function formatElapsed(milliseconds: number) {
-  const seconds = Number.isFinite(milliseconds) ? Math.max(0, Math.floor(milliseconds / 1000)) : 0
-  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-}
-
-function TaskRecord({ detail, openFile }: { detail: Detail; openFile: (path: string) => void }) {
-  const { task, events } = detail
-  const [diffOpen, setDiffOpen] = useState(false)
-  return <article className="ws-ai-recent">
-    <p className="ws-ai-instruction ws-ai-message">{task.instruction}</p>
-    <p role="status" className="ws-ai-state">
-      {task.verified && <Check size={15} />}
-      {task.status === 'succeeded' ? (task.verified ? 'Checks passed' : 'Finished without a passing check') : statusLabel(task)}
-    </p>
-    {events.length > 0 && <ol className="ws-ai-events">{events.filter(event => !isFinishedStart(event, events)).map(event => <li key={event.index}>
-      {event.detail ? <details><summary>{eventLabel(event)}{event.exit_code !== null ? ' (exit ' + event.exit_code + ')' : ''}</summary>
-        <pre className="ws-ai-log">{event.detail}</pre></details> : <span>{eventLabel(event)}</span>}
-    </li>)}</ol>}
-    {task.summary && <p className="ws-ai-message">{task.summary}</p>}
-    {task.error && <ErrorMessage error={task.error} />}
-    {task.changed_files?.length > 0 && <section aria-label="Changed files"><h3>Changed files</h3>
-      <div className="ws-ai-changed">{task.changed_files.map(file =>
-        <Button key={file.path} tone="ghost" icon={File} title={file.path} onClick={() => openFile(file.path)}>
-          <span className="ws-git-letter" data-status={file.status}>{file.status}</span><span className="ws-truncate">{file.path}</span>
-        </Button>
-      )}</div>
-    </section>}
-    {task.diff && <details className="ws-ai-patch" onToggle={event => setDiffOpen(event.currentTarget.open)}>
-      <summary>Diff{task.diff_truncated ? ' (truncated)' : ''}</summary>{diffOpen && <DiffView diff={task.diff} grouped />}
-    </details>}
-    {task.checks?.length ? <section aria-label="Checks"><h3>Checks</h3><ul className="ws-ai-checks">
-      {task.checks.map((check, index) => <li key={index}><details>
-        <summary>{check.command} · exit {check.exit_code}</summary><pre className="ws-ai-log">{check.output}</pre>
-      </details></li>)}
-    </ul></section> : null}
-  </article>
-}
-
-// "Running X" is only news until the result of X arrives.
-function isFinishedStart(event: TaskEvent, events: TaskEvent[]) {
-  return event.type === 'message' && event.title.startsWith('Running ') && events.some(next => next.index > event.index)
-}
-
-function eventLabel(event: TaskEvent) {
-  const label = { message: '', read: 'Read', edit: 'Edit', command: 'Command', check: 'Check', error: 'Error' }[event.type]
-  return label ? label + ' · ' + event.title : event.title
 }
