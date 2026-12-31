@@ -13,9 +13,13 @@ svg { vertical-align: middle; flex-shrink: 0; }
 .ws-header .ws-brand { padding: 0; gap: 9px; color: var(--wc-text-primary); font-size: 15px; }
 .ws-brand-mark, .ws-login-mark { display: inline-grid; place-items: center; width: 31px; height: 31px; background: var(--wc-accent); color: var(--wc-text-on-accent); border-radius: 6px; }
 .ws-header-separator { height: 20px; border-left: 1px solid var(--wc-border-default); }
-.ws-header-section, .ws-account-name { color: var(--wc-text-secondary); font-size: 13px; }
+.ws-header-section { color: var(--wc-text-secondary); font-size: 13px; }
 .ws-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ws-account-name { max-width: 145px; }
+.ws-avatar { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 5px; padding: 0; border: 0; border-radius: 50%; background: var(--wc-accent); color: var(--wc-text-on-accent); font-size: 12px; font-weight: 650; line-height: 1; cursor: pointer; }
+.ws-avatar:hover { background: var(--wc-accent-hover); }
+.ws-avatar:focus-visible { outline-offset: 2px; }
+.ws-account-title { display: block; max-width: 190px; }
+.ws-menu-choice { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
 .ws-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-app-notice { padding: 8px 16px; }
 .ws-error-message, .ws-inline { display: flex; align-items: center; gap: 8px; }
@@ -56,8 +60,8 @@ svg { vertical-align: middle; flex-shrink: 0; }
 .ws-brand > .wc-btn__content { gap: 9px; }
 .ws-project-link > .wc-btn__content { gap: 11px; }
 /* Rows that are buttons: text starts at the left, extra details end at the right. */
-:is(.ws-project-link, .ws-palette-row, .ws-context-menu > button, .ws-search-result, .ws-source-entry, .ws-ai-examples > button, .ws-ai-changed > button) { justify-content: flex-start; text-align: left; font-weight: 400; }
-:is(.ws-project-link, .ws-palette-row, .ws-context-menu > button, .ws-search-result, .ws-source-entry, .ws-ai-examples > button, .ws-ai-changed > button) > .wc-btn__content { flex: 1; justify-content: flex-start; }
+:is(.ws-project-link, .ws-palette-row, .ws-context-menu > button, .ws-search-result, .ws-source-entry, .ws-ai-examples > button) { justify-content: flex-start; text-align: left; font-weight: 400; }
+:is(.ws-project-link, .ws-palette-row, .ws-context-menu > button, .ws-search-result, .ws-source-entry, .ws-ai-examples > button) > .wc-btn__content { flex: 1; justify-content: flex-start; }
 .ws-project-link { font-weight: 600; }
 .ws-state .wc-chip-label { line-height: 1.5; }
 /* Watercolor 2.0.3 draws its outlined fields without an outline. */
@@ -66,7 +70,6 @@ svg { vertical-align: middle; flex-shrink: 0; }
 .wc-textfield__input:focus-visible, .wc-select__control:focus-visible { outline: 0; }
 @media (max-width: 767px) {
   .ws-header { padding: 0 10px; gap: 8px; flex-basis: 50px; }
-  .ws-account-name { display: none; }
   .ws-home .ws-page { padding: 28px 12px; }
   .ws-page-head { gap: 6px; }
   .ws-list-tools { gap: 6px; }

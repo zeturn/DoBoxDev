@@ -1,6 +1,7 @@
 import { lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowLeft, Bot, Box, FolderTree, Search, SquarePen, Play, Save, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { api, workspacePath, type Project } from './api'
+import { AccountMenu, type AccountActions } from './AccountMenu'
 import { DoCodePanel, type ModelState, type Task } from './DoCodePanel'
 import { activities, SearchPanel, SourceDiff, SourcePanel, type Activity } from './Activities'
 import { Palette, type Command, type PaletteKind } from './Palette'
@@ -20,7 +21,7 @@ type MobilePanel = 'files' | 'editor' | 'terminal' | 'ai'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel').then(module => ({ default: module.TerminalPanel })))
 
-export function Workspace({ id, leave, dirtyChanged }: { id: string; leave: () => void; dirtyChanged: (value: boolean) => void }) {
+export function Workspace({ id, leave, dirtyChanged, account }: { id: string; leave: () => void; dirtyChanged: (value: boolean) => void; account: AccountActions }) {
   const [mobile, setMobile] = useState<MobilePanel>('files')
   const [activity, setActivity] = useState<Activity>('files')
   const [palette, setPalette] = useState<PaletteKind>()
@@ -247,7 +248,7 @@ export function Workspace({ id, leave, dirtyChanged }: { id: string; leave: () =
   const status = project?.state
   const canAI = models?.state !== 'disabled'
   return <main className="ws-workspace">
-    <header className="ws-workspace-toolbar">
+    <header className="ws-workspace-toolbar" data-state={status}>
       <IconButton icon={ArrowLeft} label="Back to workspaces" onClick={leave} />
       <h1 className="ws-truncate" title={project?.name}>{project?.name ?? 'Workspace'}</h1>
       {status && <Status state={status} />}
@@ -261,6 +262,7 @@ export function Workspace({ id, leave, dirtyChanged }: { id: string; leave: () =
           { key: 'stop', label: 'Stop workspace', icon: <Square size={14} />, disabled: busy || !running, onSelect: () => void lifecycle('stop') },
           { key: 'delete', label: 'Delete workspace', icon: <Trash2 size={14} />, disabled: busy, danger: true, onSelect: () => void lifecycle('delete') },
         ]} />}
+        <AccountMenu {...account} />
       </div>
     </header>
     {error && <div className="ws-workspace-error"><ErrorMessage error={error} clear={() => setError('')} /></div>}

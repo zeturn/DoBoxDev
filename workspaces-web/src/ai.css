@@ -9,19 +9,49 @@
 .ws-ai-examples h3 { font-size: 13px; margin: 4px 0; }
 .ws-ai-examples button { text-align: left; white-space: normal; justify-content: flex-start; min-height: 36px; }
 .ws-ai-form { display: grid; gap: 7px; padding: 8px 9px; border-top: 1px solid var(--wc-border-default); flex: none; }
-.ws-ai-recent { display: grid; gap: 7px; }
-.ws-ai-message { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ws-ai-instruction { padding: 6px 8px; border-left: 2px solid var(--wc-accent); background: var(--wc-surface-subtle); }
-.ws-ai-state { display: flex; gap: 6px; align-items: center; color: var(--wc-text-secondary); font-size: 12px; }
-.ws-ai-state > svg { color: var(--wc-text-success); }
-.ws-ai-events, .ws-ai-checks { list-style: none; margin: 0; padding: 0; }
-.ws-ai-events li, .ws-ai-checks li { border-bottom: 1px solid var(--wc-border-default); padding: 4px 0; min-width: 0; overflow-wrap: anywhere; }
-.ws-ai-events details summary, .ws-ai-checks summary, .ws-ai-patch > summary { cursor: pointer; }
-.ws-ai-log { margin: 4px 0; padding: 6px; max-height: 170px; overflow: auto; background: var(--wc-surface-subtle); font: 11px/1.55 var(--wc-font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ws-ai-recent h3 { font-size: 12px; margin-bottom: 3px; }
-.ws-ai-changed { display: grid; }
-.ws-ai-changed > button { justify-content: flex-start; width: 100%; min-width: 0; }
 .ws-ai-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .ws-ai-controls > .ws-select { flex: 1; }
-.ws-ai-patch { border: 1px solid var(--wc-border-default); }
-.ws-ai-patch > summary { padding: 5px 8px; }
+.ws-task { display: grid; gap: 14px; padding: 4px 2px 8px; font-size: 13px; line-height: 1.6; }
+.ws-task > * { min-width: 0; }
+.ws-task-request { justify-self: end; max-width: 92%; padding: 7px 11px; border-radius: 12px; background: var(--wc-surface-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-task-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-task code { padding: 1px 5px; border-radius: 5px; background: var(--wc-surface-subtle); font: .92em/1.5 var(--wc-font-mono, monospace); overflow-wrap: anywhere; }
+.ws-task summary { list-style: none; cursor: pointer; color: var(--wc-text-secondary); border-radius: 4px; }
+.ws-task summary::-webkit-details-marker { display: none; }
+.ws-task summary:hover { color: var(--wc-text-primary); }
+.ws-task-work > summary { display: inline-flex; align-items: center; gap: 4px; }
+.ws-task-parts { display: grid; gap: 12px; margin-top: 12px; }
+.ws-task-parts > * { min-width: 0; }
+.ws-task-chevron { transition: transform .12s; opacity: .75; }
+.ws-task-work:not([open]) > summary .ws-task-chevron { transform: rotate(-90deg); }
+:is(.ws-task-steps, .ws-task-fold)[open] > summary .ws-task-chevron { transform: rotate(90deg); }
+.ws-task-steps > summary, .ws-task-step { display: flex; align-items: flex-start; gap: 7px; min-width: 0; color: var(--wc-text-secondary); }
+.ws-task-steps > summary > svg, .ws-task-step > svg { margin-top: 4px; }
+.ws-task-steps > summary > span, .ws-task-step > span { min-width: 0; }
+.ws-task-step > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ws-task-fold[open] > .ws-task-step > span { display: block; }
+.ws-task-step-list { display: grid; gap: 5px; margin: 7px 0 0 6px; padding-left: 14px; border-left: 1px solid var(--wc-border-default); font-size: 12px; }
+.ws-task-step-list > *, .ws-task-checks > * { min-width: 0; }
+.ws-task-failed { margin-left: 6px; color: var(--wc-danger); }
+.ws-task-log { margin: 5px 0; padding: 8px 10px; max-height: 200px; overflow: auto; border-radius: 6px; background: var(--wc-surface-subtle); font: 11px/1.55 var(--wc-font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-task-now { display: flex; min-width: 0; color: var(--wc-text-secondary); animation: ws-task-pulse 1.8s ease-in-out infinite; }
+@keyframes ws-task-pulse { 50% { opacity: .45; } }
+.ws-task-checks { display: grid; gap: 5px; }
+.ws-task-ok { color: var(--wc-text-success); }
+.ws-task-bad { color: var(--wc-danger); }
+.ws-task-note { color: var(--wc-text-secondary); font-size: 12px; }
+.ws-task-files { border: 1px solid var(--wc-border-default); border-radius: 8px; overflow: hidden; }
+.ws-task-files h3 { display: flex; justify-content: space-between; gap: 8px; padding: 7px 10px; background: var(--wc-surface-subtle); font-size: 12px; font-weight: 600; }
+.ws-task-files > .ws-task-note { padding: 6px 10px; }
+.ws-task-file { border-top: 1px solid var(--wc-border-default); }
+.ws-task-file-row { display: flex; align-items: center; gap: 6px; min-height: 34px; padding-right: 4px; }
+.ws-task-file-open { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; align-self: stretch; padding: 0 0 0 10px; border: 0; background: none; color: inherit; text-align: left; }
+button.ws-task-file-open { cursor: pointer; }
+button.ws-task-file-open:hover .ws-task-file-name { text-decoration: underline; }
+.ws-task-file-open > svg { color: var(--wc-text-secondary); }
+.ws-task-folder { margin-left: 7px; color: var(--wc-text-secondary); font-size: 12px; }
+.ws-task-badge { flex: none; padding-right: 6px; color: var(--wc-text-secondary); font-size: 11px; }
+.ws-task-changes { flex: none; font: 12px/1.6 var(--wc-font-mono, monospace); }
+.ws-task-file-row > .ws-task-changes:last-child { padding-right: 6px; }
+.ws-task-file .ws-diff-view { border-top: 1px solid var(--wc-border-default); max-height: 320px; overflow: auto; }
+@media (prefers-reduced-motion: reduce) { .ws-task-now { animation: none; } .ws-task-chevron { transition: none; } }

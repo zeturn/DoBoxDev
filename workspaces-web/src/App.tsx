@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Box, LogOut, Monitor, Moon, Sun } from 'lucide-react'
+import { ArrowRight, Box } from 'lucide-react'
+import { AccountMenu } from './AccountMenu'
 import { api, type Account } from './api'
 import { currentWorkspace, workspaceURL } from './session'
-import { Button, ErrorMessage, IconButton, LinkButton, Loading, Menu, useConfirm, useTheme } from './ui'
+import { Button, ErrorMessage, LinkButton, Loading, useConfirm } from './ui'
 import { Workspace } from './Workspace'
 import { WorkspaceList } from './WorkspaceList'
-
-export const themeModes = [{ key: 'system', label: 'System' }, { key: 'light', label: 'Light' }, { key: 'dark', label: 'Dark' }] as const
 
 export function App() {
   const [account, setAccount] = useState<Account>()
@@ -17,7 +16,6 @@ export function App() {
   const dirty = useRef(false)
   const markDirty = useCallback((value: boolean) => { dirty.current = value }, [])
   const confirm = useConfirm()
-  const theme = useTheme()
   const allowLeave = useCallback((title = 'Discard unsaved changes?') => !dirty.current || confirm({
     title, message: 'Your edits will be lost.', confirmText: 'Discard', variant: 'danger',
   }), [confirm])
@@ -70,19 +68,17 @@ export function App() {
   }
 
   const login = '/auth/login?' + new URLSearchParams({ return: workspaceURL(selected) })
+  const profile = { name: account?.name || 'Account', signOut: () => void signOut() }
   return <div className="ws-app">
-    <header className="ws-header">
+    {!(selected && account?.authenticated) && <header className="ws-header">
       <Button tone="ghost" className="ws-brand" onClick={() => void navigate('')} aria-label="HollowData workspace list">
         <span className="ws-brand-mark"><Box size={19} strokeWidth={1.8} /></span><strong>HollowData</strong>
       </Button>
       <span className="ws-header-separator" /><span className="ws-header-section">Workspaces</span>
       <div className="ws-header-actions">
-        <Menu label="Theme" trigger={<IconButton icon={theme.mode === 'system' ? Monitor : theme.mode === 'dark' ? Moon : Sun} label="Theme" />}
-          items={themeModes.map(({ key, label }) => ({ key, label: theme.mode === key ? label + ' ✓' : label, onSelect: () => theme.setMode(key) }))} />
-        {account?.authenticated && <><span className="ws-account-name ws-truncate" title={account.name}>{account.name}</span>
-          <IconButton icon={LogOut} label="Sign out" onClick={() => void signOut()} /></>}
+        {account?.authenticated && <AccountMenu {...profile} />}
       </div>
-    </header>
+    </header>}
     {error && <div className="ws-app-notice"><ErrorMessage error={error} clear={account && !expired ? () => setError('') : undefined} />
       {expired && <div className="ws-inline"><LinkButton href={login} target="_blank" rel="noreferrer">Sign in</LinkButton>
         <Button onClick={() => { setError(''); setCheck(value => value + 1) }}>Check session</Button></div>}</div>}
@@ -95,7 +91,7 @@ export function App() {
           <LinkButton primary href={login}>Continue with BasaltPass <ArrowRight size={16} /></LinkButton>
         </div>
       </main> : selected
-        ? <Workspace key={selected} id={selected} leave={() => void navigate('')} dirtyChanged={markDirty} />
+        ? <Workspace key={selected} id={selected} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
         : <WorkspaceList open={id => void navigate(id)} />}
   </div>
 }
