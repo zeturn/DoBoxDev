@@ -5,9 +5,9 @@ import type { Task } from './DoCodePanel'
 import { countChanges, formatDuration, splitDiff, stepFailed, stepLabel, stepsSummary, taskParts, type TaskEvent } from './taskView'
 import { ErrorMessage, IconButton } from './ui'
 
-interface Props { task: Task; events: TaskEvent[]; now: number; openFile: (path: string) => void }
+interface Props { task: Task; events: TaskEvent[]; now: number; latest: boolean; openFile: (path: string) => void }
 
-export function TaskRecord({ task, events, now, openFile }: Props) {
+export function TaskRecord({ task, events, now, latest, openFile }: Props) {
   const running = task.status === 'queued' || task.status === 'running'
   const { parts, pending } = useMemo(() => taskParts(events), [events])
   const time = formatDuration((task.completed_at ? Date.parse(task.completed_at) : now) - Date.parse(task.created_at))
@@ -15,7 +15,7 @@ export function TaskRecord({ task, events, now, openFile }: Props) {
     : (task.status === 'failed' ? 'Failed after ' : task.status === 'stopped' ? 'Stopped after ' : 'Worked for ') + time
   return <article className="ws-task">
     <p className="ws-task-request">{task.instruction}</p>
-    <details className="ws-task-work" open>
+    <details className="ws-task-work" open={latest}>
       <summary><span role="status">{heading}</span><ChevronDown size={14} className="ws-task-chevron" /></summary>
       <div className="ws-task-parts">
         {parts.map(part => part.kind === 'text' ? <p key={part.key} className="ws-task-text"><Inline text={part.text} /></p>

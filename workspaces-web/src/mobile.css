@@ -11,6 +11,7 @@
   .ws-app .ws-avatar { width: 32px; height: 32px; min-width: 32px; min-height: 32px; margin-inline: 6px; }
   .ws-task-steps > summary, .ws-task-work > summary, .ws-task-step { min-height: 32px; }
   .ws-task-file-row { min-height: 44px; }
+  .ws-chat-row { min-height: 44px; }
   .ws-workspace-actions { gap: 0; }
   .ws-workspace-actions .ws-desktop-action { display: none; }
   .ws-studio { flex-direction: column; }

@@ -95,3 +95,19 @@ export function countChanges(lines: string[]) {
   const body = start < 0 ? [] : lines.slice(start)
   return { added: body.filter(line => line.startsWith('+')).length, removed: body.filter(line => line.startsWith('-')).length }
 }
+
+export interface Chat {
+  id: string
+  title: string
+  turns: number
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'stopped'
+  updated_at: string
+}
+
+export function relativeTime(milliseconds: number) {
+  const minutes = Math.floor(milliseconds / 60_000)
+  if (!(minutes >= 1)) return 'now'
+  if (minutes < 60) return minutes + ' min'
+  if (minutes < 1440) return Math.floor(minutes / 60) + ' h'
+  return Math.floor(minutes / 1440) + ' d'
+}
