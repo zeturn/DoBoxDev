@@ -295,7 +295,7 @@ func (r *Runtime) readyPod(ctx context.Context, owner, id string) (*core.Pod, er
 	if err != nil {
 		return nil, err
 	}
-	if projectStatus(claim, pod).State != "running" {
+	if projectStatus(claim, pod).State != "running" || pod.Status.Phase != core.PodRunning {
 		return nil, errNotReady
 	}
 	return pod, nil
@@ -316,7 +316,7 @@ func (r *Runtime) sandboxPod(claim *core.PersistentVolumeClaim) *core.Pod {
 			},
 			Containers: []core.Container{{
 				Name: container, Image: r.config.Image, WorkingDir: rootPath,
-				Command: []string{"/usr/bin/sleep", "infinity"},
+				Command: []string{"/usr/bin/tini", "--", "/usr/bin/sleep", "infinity"},
 				Env:     []core.EnvVar{{Name: "HOME", Value: rootPath}, {Name: "TERM", Value: "xterm-256color"}},
 				SecurityContext: &core.SecurityContext{
 					AllowPrivilegeEscalation: ptr.To(false), ReadOnlyRootFilesystem: ptr.To(true),
