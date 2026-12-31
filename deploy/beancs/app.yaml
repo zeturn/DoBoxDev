@@ -1,0 +1,152 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dobox-workspaces
+  namespace: proj-dobox-hollowdata
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dobox-workspaces
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dobox-workspaces
+    spec:
+      serviceAccountName: dobox-workspaces
+      imagePullSecrets:
+        - name: beancs-registry-pull
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: http
+          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:7cdf2af26fffae0c0693a3b2f6f8dbffe3f336de94445f0411d3fcb4b14d23ee
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: WORKSPACES_ORIGIN
+              value: https://workspaces.hollowdata.com
+            - name: WORKSPACES_ISSUER
+              value: https://auth.hollowdata.com/api/v1
+            - name: WORKSPACES_OIDC_BACKEND
+              value: http://basaltpass-backend.basaltpass.svc.cluster.local:8101
+            - name: WORKSPACES_SANDBOX_NAMESPACE
+              value: dobox-workspaces
+            - name: WORKSPACES_SANDBOX_IMAGE
+              value: registry.beancs.com/hollowdata/dobox-workspace-sandbox@sha256:9a920304966dc9f9a30b4a873fe7e968c3eba38789bcea84f6df05440adf92d2
+            - name: WORKSPACES_IMAGE_PULL_SECRET
+              value: beancs-registry-pull
+            - name: WORKSPACES_SANDBOX_ARCH
+              value: amd64
+            - name: WORKSPACES_STORAGE_CLASS
+              value: local-path
+            - name: WORKSPACES_MAX_PER_USER
+              value: '3'
+          envFrom:
+            - secretRef:
+                name: dobox-workspaces-oidc
+          readinessProbe:
+            httpGet:
+              port: http
+              path: /healthz
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              port: http
+              path: /healthz
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: '1'
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dobox-workspaces
+  namespace: proj-dobox-hollowdata
+spec:
+  selector:
+    app.kubernetes.io/name: dobox-workspaces
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dobox-workspaces
+  namespace: proj-dobox-hollowdata
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod-dns01
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: '256'
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: 'true'
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [workspaces.hollowdata.com]
+      secretName: dobox-workspaces-public-tls
+  rules:
+    - host: workspaces.hollowdata.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dobox-workspaces
+                port:
+                  name: http
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: dobox-workspaces-https
+  namespace: proj-dobox-hollowdata
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dobox-workspaces-http
+  namespace: proj-dobox-hollowdata
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: proj-dobox-hollowdata-dobox-workspaces-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: workspaces.hollowdata.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dobox-workspaces
+                port:
+                  name: http

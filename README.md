@@ -2,6 +2,16 @@
 
 DoBoxDev 是一个 Docker 沙盒管理工具，使用 Go Fiber + React 构建。它面向学习和演示场景，提供容器生命周期管理、实时状态查看和基础多用户鉴权。
 
+## HollowData 浏览器工作区
+
+[HollowData Workspaces](https://workspaces.hollowdata.com) 使用 BasaltPass 登录。租户成员可以新建工作区，在浏览器编辑文件和打开交互式终端，也可以停止工作区后重新启动。保存的文件存放在项目专属数据卷中。
+
+Kubernetes 控制服务从 `backend/cmd/dobox-workspaces` 启动，界面位于 `workspaces-web`。`Dockerfile.workspaces` 提供 `controller` 和 `sandbox` 两个镜像目标。BeanCS 的命名空间、权限、网络隔离、配额和工作负载定义位于 `deploy/beancs`。
+
+部署时为回调地址 `https://workspaces.hollowdata.com/auth/callback` 注册 BasaltPass 应用。在 `proj-dobox-hollowdata` 中用名为 `dobox-workspaces-oidc` 的 Kubernetes Secret 注入 `WORKSPACES_CLIENT_ID`、`WORKSPACES_CLIENT_SECRET` 和 `WORKSPACES_SESSION_KEY`。会话密钥使用 32 个随机字节的标准 Base64 编码。两个命名空间通过 `beancs-registry-pull` 拉取镜像。先应用 `base.yaml`，再用发布的镜像版本应用 `app.yaml`。
+
+工作区 Pod 使用独立用户命名空间和默认拒绝出网策略。基础工具预置在执行镜像中。停止操作保留数据卷，删除工作区会删除数据卷。BeanCS 当前的 `local-path` 卷与存储所在节点绑定。
+
 > 注意：本项目会访问 Docker Engine。生产环境使用前，请先完成权限隔离、资源配额、网络策略和安全审计。
 
 ## 功能特性

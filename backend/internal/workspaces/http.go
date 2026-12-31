@@ -1,0 +1,252 @@
+package workspaces
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"docode/internal/workspaces/fileops"
+
+	"github.com/gorilla/websocket"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+)
+
+type server struct {
+	auth        *Auth
+	runtime     *Runtime
+	terminalMu  sync.Mutex
+	terminals   map[string]int
+	fileStreams chan struct{}
+}
+
+type accountHandler func(http.ResponseWriter, *http.Request, Account, string)
+
+func Handler(auth *Auth, runtime *Runtime, dist string) http.Handler {
+	s := &server{auth: auth, runtime: runtime, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24)}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /auth/login", s.auth.Login)
+	mux.HandleFunc("GET /auth/callback", s.auth.Callback)
+	mux.HandleFunc("GET /api/account", s.account)
+	mux.HandleFunc("POST /api/logout", s.protected(func(w http.ResponseWriter, _ *http.Request, _ Account, _ string) { s.auth.Logout(w) }))
+	mux.HandleFunc("GET /api/workspaces", s.protected(s.list))
+	mux.HandleFunc("POST /api/workspaces", s.protected(s.create))
+	mux.HandleFunc("GET /api/workspaces/{id}", s.protected(s.get))
+	mux.HandleFunc("POST /api/workspaces/{id}/open", s.protected(s.open))
+	mux.HandleFunc("POST /api/workspaces/{id}/stop", s.protected(s.stop(false)))
+	mux.HandleFunc("DELETE /api/workspaces/{id}", s.protected(s.stop(true)))
+	mux.HandleFunc("GET /api/workspaces/{id}/files", s.protected(s.file("list")))
+	mux.HandleFunc("GET /api/workspaces/{id}/file", s.protected(s.file("read")))
+	mux.HandleFunc("PUT /api/workspaces/{id}/file", s.protected(s.file("write")))
+	mux.HandleFunc("POST /api/workspaces/{id}/file", s.protected(s.file("create")))
+	mux.HandleFunc("GET /api/workspaces/{id}/terminal", s.protected(s.terminal))
+	mux.Handle("GET /assets/", http.FileServer(http.Dir(dist)))
+	serveUI := func(w http.ResponseWriter, r *http.Request) {
+		if id := r.PathValue("id"); id != "" && !projectID.MatchString(id) {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(dist, "index.html"))
+	}
+	mux.HandleFunc("GET /{$}", serveUI)
+	mux.HandleFunc("GET /workspaces/{id}", serveUI)
+	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join(dist, "favicon.svg"))
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; connect-src 'self' "+strings.Replace(auth.origin, "https://", "wss://", 1))
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			h.Set("Cache-Control", "no-store")
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) protected(handler accountHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, signedIn := s.auth.Account(r)
+		if !signedIn {
+			writeError(w, http.StatusUnauthorized, "Sign in with BasaltPass.")
+			return
+		}
+		if (r.Method != http.MethodGet || strings.EqualFold(r.Header.Get("Upgrade"), "websocket")) && r.Header.Get("Origin") != s.auth.origin {
+			writeError(w, http.StatusForbidden, "This request must come from HollowData Workspaces.")
+			return
+		}
+		handler(w, r, account, s.auth.owner(account))
+	}
+}
+
+func (s *server) account(w http.ResponseWriter, r *http.Request) {
+	if account, ok := s.auth.Account(r); ok {
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "name": account.Name})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})
+}
+
+func (s *server) list(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	projects, err := s.runtime.List(ctx, owner)
+	s.reply(w, projects, err, http.StatusOK)
+}
+
+func (s *server) get(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	project, err := s.runtime.Get(ctx, owner, r.PathValue("id"))
+	s.reply(w, project, err, http.StatusOK)
+}
+
+func (s *server) create(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+	var request struct{ ID, Name string }
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, "Enter a valid workspace name.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	project, err := s.runtime.Create(ctx, owner, request.ID, request.Name)
+	s.reply(w, project, err, http.StatusCreated)
+}
+
+func (s *server) open(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	project, err := s.runtime.Open(ctx, owner, r.PathValue("id"))
+	s.reply(w, project, err, http.StatusOK)
+}
+
+func (s *server) stop(remove bool) accountHandler {
+	return func(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+		defer cancel()
+		if err := s.runtime.Stop(ctx, owner, r.PathValue("id"), remove); err != nil {
+			s.reply(w, nil, err, http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *server) file(action string) accountHandler {
+	return func(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
+		select {
+		case s.fileStreams <- struct{}{}:
+			defer func() { <-s.fileStreams }()
+		default:
+			writeError(w, http.StatusTooManyRequests, "The file service is busy. Try again in a moment.")
+			return
+		}
+		var input io.Reader
+		if action == "write" || action == "create" {
+			payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, fileops.MaxFileSize))
+			if err != nil {
+				writeError(w, http.StatusRequestEntityTooLarge, "Save a text file up to 512 KB.")
+				return
+			}
+			input = bytes.NewReader(payload)
+		}
+		path := r.URL.Query().Get("path")
+		if action == "list" && path == "" {
+			path = "."
+		}
+		result, err := s.runtime.File(r.Context(), owner, r.PathValue("id"), action, path, input)
+		if err == nil && result.Error != "" {
+			writeError(w, http.StatusUnprocessableEntity, result.Error)
+			return
+		}
+		s.reply(w, result, err, http.StatusOK)
+	}
+}
+
+func (s *server) terminal(w http.ResponseWriter, r *http.Request, account Account, owner string) {
+	if r.Header.Get("Origin") != s.auth.origin || !websocket.IsWebSocketUpgrade(r) {
+		writeError(w, http.StatusForbidden, "Open the terminal from your workspace.")
+		return
+	}
+	check, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	pod, err := s.runtime.readyPod(check, owner, r.PathValue("id"))
+	cancel()
+	if err != nil {
+		s.reply(w, nil, err, http.StatusOK)
+		return
+	}
+	s.terminalMu.Lock()
+	if s.terminals[owner] >= 3 {
+		s.terminalMu.Unlock()
+		writeError(w, http.StatusTooManyRequests, "Close another terminal before opening a new one.")
+		return
+	}
+	s.terminals[owner]++
+	s.terminalMu.Unlock()
+	defer func() {
+		s.terminalMu.Lock()
+		s.terminals[owner]--
+		if s.terminals[owner] == 0 {
+			delete(s.terminals, owner)
+		}
+		s.terminalMu.Unlock()
+	}()
+	executor, err := s.runtime.executor(pod, []string{"/bin/bash", "--noprofile", "--norc", "-i"}, true, true)
+	if err != nil {
+		s.reply(w, nil, err, http.StatusOK)
+		return
+	}
+	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == s.auth.origin }}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	ctx, closeTerminal := context.WithDeadline(r.Context(), account.Expires)
+	defer closeTerminal()
+	serveTerminal(ctx, conn, executor)
+}
+
+func (s *server) reply(w http.ResponseWriter, result any, err error, success int) {
+	switch {
+	case err == nil:
+		writeJSON(w, success, result)
+	case errors.Is(err, errNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, errNotReady), errors.Is(err, errDeleting):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, errName):
+		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, errQuota):
+		writeError(w, http.StatusTooManyRequests, err.Error())
+	case apierrors.IsForbidden(err):
+		slog.Warn("workspace operation denied by Kubernetes", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "Workspace capacity is unavailable. Try again in a moment.")
+	default:
+		slog.Warn("workspace request failed", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "The workspace service is temporarily unavailable.")
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

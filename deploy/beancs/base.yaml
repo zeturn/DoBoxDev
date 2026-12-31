@@ -1,0 +1,79 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: proj-dobox-hollowdata
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dobox-workspaces
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dobox-workspaces
+  namespace: proj-dobox-hollowdata
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dobox-workspaces
+  namespace: dobox-workspaces
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims"]
+    verbs: ["create", "get", "list", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dobox-workspaces
+  namespace: dobox-workspaces
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dobox-workspaces
+subjects:
+  - kind: ServiceAccount
+    namespace: proj-dobox-hollowdata
+    name: dobox-workspaces
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: workspace-capacity
+  namespace: dobox-workspaces
+spec:
+  hard:
+    pods: '8'
+    persistentvolumeclaims: '24'
+    requests.storage: 24Gi
+    limits.cpu: '6'
+    limits.memory: 4Gi
+    limits.ephemeral-storage: 2Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: workspace-isolation
+  namespace: dobox-workspaces
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: workspace-deny-egress
+  namespace: dobox-workspaces
+spec:
+  endpointSelector: {}
+  egressDeny:
+    - toEntities: [all]
