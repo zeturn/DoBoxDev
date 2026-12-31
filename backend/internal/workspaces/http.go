@@ -22,21 +22,34 @@ import (
 type server struct {
 	auth        *Auth
 	runtime     *Runtime
+	files       workspaceFileRuntime
 	terminalMu  sync.Mutex
 	terminals   map[string]int
 	fileStreams chan struct{}
+	uploads     chan struct{}
+	downloads   chan struct{}
+	docode      *DoCode
 }
 
 type accountHandler func(http.ResponseWriter, *http.Request, Account, string)
 
 func Handler(auth *Auth, runtime *Runtime, dist string) http.Handler {
-	s := &server{auth: auth, runtime: runtime, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24)}
+	return HandlerWithDoCode(auth, runtime, dist, nil)
+}
+
+func HandlerWithDoCode(auth *Auth, runtime *Runtime, dist string, docode *DoCode) http.Handler {
+	return handlerWithFiles(auth, runtime, dist, docode, runtime)
+}
+
+func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, docode *DoCode, files workspaceFileRuntime) http.Handler {
+	s := &server{docode: docode, auth: auth, runtime: runtime, files: files, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24),
+		uploads: make(chan struct{}, 4), downloads: make(chan struct{}, 4)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /auth/login", s.auth.Login)
 	mux.HandleFunc("GET /auth/callback", s.auth.Callback)
 	mux.HandleFunc("GET /api/account", s.account)
-	mux.HandleFunc("POST /api/logout", s.protected(func(w http.ResponseWriter, _ *http.Request, _ Account, _ string) { s.auth.Logout(w) }))
+	mux.HandleFunc("POST /api/logout", s.protected(func(w http.ResponseWriter, _ *http.Request, account Account, _ string) { s.auth.Logout(w, account) }))
 	mux.HandleFunc("GET /api/workspaces", s.protected(s.list))
 	mux.HandleFunc("POST /api/workspaces", s.protected(s.create))
 	mux.HandleFunc("GET /api/workspaces/{id}", s.protected(s.get))
@@ -47,7 +60,9 @@ func Handler(auth *Auth, runtime *Runtime, dist string) http.Handler {
 	mux.HandleFunc("GET /api/workspaces/{id}/file", s.protected(s.file("read")))
 	mux.HandleFunc("PUT /api/workspaces/{id}/file", s.protected(s.file("write")))
 	mux.HandleFunc("POST /api/workspaces/{id}/file", s.protected(s.file("create")))
+	s.registerFileRoutes(mux)
 	mux.HandleFunc("GET /api/workspaces/{id}/terminal", s.protected(s.terminal))
+	s.registerDoCode(mux)
 	mux.Handle("GET /assets/", http.FileServer(http.Dir(dist)))
 	serveUI := func(w http.ResponseWriter, r *http.Request) {
 		if id := r.PathValue("id"); id != "" && !projectID.MatchString(id) {
@@ -138,7 +153,18 @@ func (s *server) stop(remove bool) accountHandler {
 	return func(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
-		if err := s.runtime.Stop(ctx, owner, r.PathValue("id"), remove); err != nil {
+		id := r.PathValue("id")
+		if s.docode != nil {
+			if err := s.docode.sandbox.owned(ctx, owner, id); err != nil {
+				s.reply(w, nil, err, http.StatusNoContent)
+				return
+			}
+			taskCtx, finish := context.WithTimeout(ctx, 6*time.Second)
+			release := s.docode.stopWorkspace(taskCtx, owner, id)
+			finish()
+			defer release()
+		}
+		if err := s.runtime.Stop(ctx, owner, id, remove); err != nil {
 			s.reply(w, nil, err, http.StatusNoContent)
 			return
 		}
@@ -148,13 +174,10 @@ func (s *server) stop(remove bool) accountHandler {
 
 func (s *server) file(action string) accountHandler {
 	return func(w http.ResponseWriter, r *http.Request, _ Account, owner string) {
-		select {
-		case s.fileStreams <- struct{}{}:
-			defer func() { <-s.fileStreams }()
-		default:
-			writeError(w, http.StatusTooManyRequests, "The file service is busy. Try again in a moment.")
+		if !acquireFileSlot(w, s.fileStreams) {
 			return
 		}
+		defer func() { <-s.fileStreams }()
 		var input io.Reader
 		if action == "write" || action == "create" {
 			payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, fileops.MaxFileSize))
@@ -176,6 +199,13 @@ func (s *server) file(action string) accountHandler {
 		s.reply(w, result, err, http.StatusOK)
 	}
 }
+
+// terminalCommand shows the current folder in the prompt and reports it to the
+// browser with OSC 7, the usual sequence for this.
+var terminalCommand = []string{"/usr/bin/env",
+	`PS1=\[\e[1;34m\]$PWD\[\e[0m\] \$ `,
+	`PROMPT_COMMAND=printf '\e]7;file://%s\a' "$PWD"`,
+	"/bin/bash", "--noprofile", "--norc", "-i"}
 
 func (s *server) terminal(w http.ResponseWriter, r *http.Request, account Account, owner string) {
 	if r.Header.Get("Origin") != s.auth.origin || !websocket.IsWebSocketUpgrade(r) {
@@ -205,7 +235,7 @@ func (s *server) terminal(w http.ResponseWriter, r *http.Request, account Accoun
 		}
 		s.terminalMu.Unlock()
 	}()
-	executor, err := s.runtime.executor(pod, []string{"/bin/bash", "--noprofile", "--norc", "-i"}, true, true)
+	executor, err := s.runtime.executor(pod, terminalCommand, true, true)
 	if err != nil {
 		s.reply(w, nil, err, http.StatusOK)
 		return

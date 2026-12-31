@@ -1,0 +1,20 @@
+.ws-editor, .ws-document { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.ws-editor { background: var(--wc-surface-canvas); }
+.ws-editor-empty { flex: 1; display: grid; place-items: center; }
+.ws-tab-strip { flex: none; display: flex; overflow: auto; background: var(--wc-surface-subtle); border-bottom: 1px solid var(--wc-border-default); }
+.ws-tab { display: flex; align-items: center; position: relative; padding-right: 3px; flex: 0 0 auto; border-right: 1px solid var(--wc-border-default); border-top: 2px solid transparent; }
+.ws-tab[data-active="true"] { background: var(--wc-surface-canvas); border-top-color: var(--wc-accent); }
+.ws-tab > button:first-child { max-width: 190px; border-radius: 0; }
+.ws-tab > button:last-child { min-width: 26px; width: 26px; height: 26px; }
+.ws-unsaved-dot { width: 7px; height: 7px; background: var(--wc-accent); border-radius: 50%; flex: none; }
+.ws-editor-toolbar { flex: none; display: flex; align-items: center; padding: 1px 6px 1px 11px; gap: 3px; min-height: 34px; border-bottom: 1px solid var(--wc-border-default); }
+.ws-breadcrumb { display: flex; align-items: center; gap: 4px; overflow: auto; color: var(--wc-text-secondary); flex: 1; font-size: 12px; }
+.ws-breadcrumb > span { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.ws-code-editor { flex: 1; min-height: 0; overflow: hidden; }
+.ws-conflict { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.ws-conflict > span { flex: 1; }
+.ws-image-preview { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px; gap: 9px; }
+.ws-image-preview img { max-width: 100%; max-height: calc(100% - 45px); object-fit: contain; }
+.ws-statusbar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 25px; padding: 3px 9px; background: var(--wc-surface-subtle); border-top: 1px solid var(--wc-border-default); color: var(--wc-text-secondary); font-size: 11px; }
+.ws-statusbar > :first-child { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-statusbar > span:not(:first-child) { white-space: nowrap; }

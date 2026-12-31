@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -33,15 +34,25 @@ type AuthConfig struct {
 	ClientID     string
 	ClientSecret string
 	SessionKey   string
+	Refresh      bool
 }
 
 type Auth struct {
-	issuer   string
-	origin   string
-	oauth    oauth2.Config
-	verifier *oidc.IDTokenVerifier
-	cookies  cipher.AEAD
-	client   *http.Client
+	issuer    string
+	origin    string
+	oauth     oauth2.Config
+	verifier  *oidc.IDTokenVerifier
+	cookies   cipher.AEAD
+	client    *http.Client
+	sessionMu sync.Mutex
+	sessions  map[string]*session
+}
+
+type session struct {
+	mu      sync.Mutex
+	token   accessToken
+	refresh string
+	expires time.Time
 }
 
 type identityTransport struct {
@@ -68,9 +79,10 @@ type transaction struct {
 }
 
 type Account struct {
-	Subject string    `json:"sub"`
-	Name    string    `json:"name"`
-	Expires time.Time `json:"expires"`
+	SessionID string    `json:"sid,omitempty"`
+	Subject   string    `json:"sub"`
+	Name      string    `json:"name"`
+	Expires   time.Time `json:"expires"`
 }
 
 func NewAuth(ctx context.Context, cfg AuthConfig) (*Auth, error) {
@@ -108,12 +120,16 @@ func NewAuth(ctx context.Context, cfg AuthConfig) (*Auth, error) {
 	if err != nil {
 		return nil, errors.New("BasaltPass discovery failed")
 	}
+	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
+	if cfg.Refresh {
+		scopes = append(scopes, oidc.ScopeOfflineAccess)
+	}
 	return &Auth{
 		issuer: cfg.Issuer, origin: cfg.Origin, cookies: cookies, client: client,
 		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		oauth: oauth2.Config{
 			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),
-			RedirectURL: cfg.Origin + "/auth/callback", Scopes: []string{oidc.ScopeOpenID, "profile", "email"},
+			RedirectURL: cfg.Origin + "/auth/callback", Scopes: scopes,
 		},
 	}, nil
 }
@@ -219,11 +235,22 @@ func (a *Auth) Callback(w http.ResponseWriter, r *http.Request) {
 	if runes := []rune(name); len(runes) > 96 {
 		name = string(runes[:96])
 	}
-	account := Account{Subject: id.Subject, Name: name, Expires: time.Now().Add(sessionLifetime)}
+	account := Account{SessionID: rand.Text(), Subject: id.Subject, Name: name, Expires: time.Now().Add(sessionLifetime)}
 	if err := a.save(w, sessionCookie, account, account.Expires); err != nil {
 		http.Error(w, "Unable to save sign-in.", http.StatusInternalServerError)
 		return
 	}
+	saved := &session{token: boundedToken(token), refresh: token.RefreshToken, expires: account.Expires}
+	if saved.refresh == "" {
+		saved.expires = saved.token.expires
+	}
+	a.sessionMu.Lock()
+	a.pruneSessions()
+	if a.sessions == nil {
+		a.sessions = make(map[string]*session)
+	}
+	a.sessions[account.SessionID] = saved
+	a.sessionMu.Unlock()
 	http.Redirect(w, r, returnPath(txn.ReturnTo), http.StatusSeeOther)
 }
 
@@ -238,7 +265,57 @@ func (a *Auth) owner(account Account) string {
 	return hex.EncodeToString(sum[:24])
 }
 
-func (a *Auth) Logout(w http.ResponseWriter) {
+func (a *Auth) Logout(w http.ResponseWriter, account Account) {
+	a.sessionMu.Lock()
+	delete(a.sessions, account.SessionID)
+	a.pruneSessions()
+	a.sessionMu.Unlock()
 	a.setCookie(w, sessionCookie, "", time.Time{}, -1)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Auth) pruneSessions() {
+	for id, saved := range a.sessions {
+		if time.Now().After(saved.expires) {
+			delete(a.sessions, id)
+		}
+	}
+}
+
+func boundedToken(token *oauth2.Token) accessToken {
+	expires := token.Expiry
+	if ceiling := time.Now().Add(time.Hour); expires.IsZero() || expires.After(ceiling) {
+		expires = ceiling
+	}
+	return accessToken{value: token.AccessToken, expires: expires}
+}
+
+// sessionToken renews the access token when less than need of its lifetime is left.
+func (a *Auth) sessionToken(ctx context.Context, id string, need time.Duration) accessToken {
+	a.sessionMu.Lock()
+	a.pruneSessions()
+	saved := a.sessions[id]
+	a.sessionMu.Unlock()
+	if saved == nil {
+		return accessToken{}
+	}
+	// Refresh tokens are single use: a second concurrent use revokes the sign-in.
+	saved.mu.Lock()
+	defer saved.mu.Unlock()
+	if saved.refresh != "" && saved.token.expires.Before(time.Now().Add(need)) {
+		// Finish even if the caller leaves, or the replacement token is lost.
+		renew, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
+		token, err := a.oauth.TokenSource(oidc.ClientContext(renew, a.client), &oauth2.Token{RefreshToken: saved.refresh}).Token()
+		cancel()
+		var rejected *oauth2.RetrieveError
+		if err == nil {
+			saved.token, saved.refresh = boundedToken(token), token.RefreshToken
+		} else if errors.As(err, &rejected) && rejected.Response != nil && rejected.Response.StatusCode < 500 && rejected.Response.StatusCode != http.StatusTooManyRequests {
+			saved.refresh = ""
+		}
+	}
+	if time.Now().After(saved.token.expires) {
+		return accessToken{}
+	}
+	return saved.token
 }

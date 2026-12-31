@@ -60,18 +60,43 @@ func run(ctx context.Context) error {
 		Issuer: os.Getenv("WORKSPACES_ISSUER"), Origin: os.Getenv("WORKSPACES_ORIGIN"),
 		BackendURL: os.Getenv("WORKSPACES_OIDC_BACKEND"),
 		ClientID:   os.Getenv("WORKSPACES_CLIENT_ID"), ClientSecret: os.Getenv("WORKSPACES_CLIENT_SECRET"),
-		SessionKey: os.Getenv("WORKSPACES_SESSION_KEY"),
+		SessionKey: os.Getenv("WORKSPACES_SESSION_KEY"), Refresh: os.Getenv("WORKSPACES_OIDC_REFRESH") == "true",
 	})
 	cancel()
 	if err != nil {
 		return err
 	}
+	maxActive, err := strconv.Atoi(setting("WORKSPACES_DOCODE_MAX_ACTIVE", "3"))
+	if err != nil || maxActive < 1 {
+		return errors.New("invalid WORKSPACES_DOCODE_MAX_ACTIVE")
+	}
+	maxSeconds, err := strconv.Atoi(setting("WORKSPACES_DOCODE_MAX_SECONDS", "1200"))
+	if err != nil || maxSeconds < 1 {
+		return errors.New("invalid WORKSPACES_DOCODE_MAX_SECONDS")
+	}
+	docode, err := workspaces.NewDoCode(workspaces.DoCodeConfig{
+		URL: os.Getenv("WORKSPACES_DOCODE_URL"), ServiceToken: os.Getenv("WORKSPACES_DOCODE_TOKEN"),
+		ModelURL: os.Getenv("WORKSPACES_MODEL_URL"), ModelResource: os.Getenv("WORKSPACES_MODEL_RESOURCE"),
+		ConnectURL: os.Getenv("WORKSPACES_MODEL_CONNECT_URL"), MaxActive: maxActive, MaxSeconds: maxSeconds,
+	}, auth, runtime)
+	if err != nil {
+		return err
+	}
 	server := &http.Server{
-		Addr: ":" + setting("PORT", "8080"), Handler: workspaces.Handler(auth, runtime, dist),
+		Addr: ":" + setting("PORT", "8080"), Handler: workspaces.HandlerWithDoCode(auth, runtime, dist, docode),
 		ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 75 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
-	ended := make(chan error, 1)
+	internal := &http.Server{
+		Addr: setting("WORKSPACES_INTERNAL_ADDR", ":8081"), Handler: docode.InternalHandler(),
+		ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 75 * time.Second,
+		BaseContext: func(net.Listener) context.Context { return ctx },
+	}
+	ended := make(chan error, 2)
+	if docode != nil {
+		go func() { ended <- internal.ListenAndServe() }()
+		defer internal.Close()
+	}
 	go func() { ended <- server.ListenAndServe() }()
 	log.Printf("DoBox Workspaces listening on %s", server.Addr)
 	select {

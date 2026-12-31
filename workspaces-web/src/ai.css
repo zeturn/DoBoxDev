@@ -1,0 +1,27 @@
+.ws-ai { height: 100%; min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--wc-surface-canvas); }
+.ws-ai-header { display: flex; flex: none; align-items: center; gap: 7px; min-height: 38px; padding: 2px 6px 2px 10px; border-bottom: 1px solid var(--wc-border-default); background: var(--wc-surface-subtle); }
+.ws-ai-header h2 { font-size: 13px; flex: 1; }
+.ws-ai-header > svg { color: var(--wc-text-brand); }
+.ws-ai-history { flex: none; padding: 8px 9px; border-bottom: 1px solid var(--wc-border-default); }
+.ws-ai-body { flex: 1; overflow: auto; min-height: 0; min-width: 0; padding: 8px 9px; }
+.ws-ai[data-idle] .ws-ai-body { display: flex; flex-direction: column; justify-content: flex-end; }
+.ws-ai-examples { display: grid; gap: 5px; }
+.ws-ai-examples h3 { font-size: 13px; margin: 4px 0; }
+.ws-ai-examples button { text-align: left; white-space: normal; justify-content: flex-start; min-height: 36px; }
+.ws-ai-form { display: grid; gap: 7px; padding: 8px 9px; border-top: 1px solid var(--wc-border-default); flex: none; }
+.ws-ai-recent { display: grid; gap: 7px; }
+.ws-ai-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-ai-instruction { padding: 6px 8px; border-left: 2px solid var(--wc-accent); background: var(--wc-surface-subtle); }
+.ws-ai-state { display: flex; gap: 6px; align-items: center; color: var(--wc-text-secondary); font-size: 12px; }
+.ws-ai-state > svg { color: var(--wc-text-success); }
+.ws-ai-events, .ws-ai-checks { list-style: none; margin: 0; padding: 0; }
+.ws-ai-events li, .ws-ai-checks li { border-bottom: 1px solid var(--wc-border-default); padding: 4px 0; min-width: 0; overflow-wrap: anywhere; }
+.ws-ai-events details summary, .ws-ai-checks summary, .ws-ai-patch > summary { cursor: pointer; }
+.ws-ai-log { margin: 4px 0; padding: 6px; max-height: 170px; overflow: auto; background: var(--wc-surface-subtle); font: 11px/1.55 var(--wc-font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ws-ai-recent h3 { font-size: 12px; margin-bottom: 3px; }
+.ws-ai-changed { display: grid; }
+.ws-ai-changed > button { justify-content: flex-start; width: 100%; min-width: 0; }
+.ws-ai-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.ws-ai-controls > .ws-select { flex: 1; }
+.ws-ai-patch { border: 1px solid var(--wc-border-default); }
+.ws-ai-patch > summary { padding: 5px 8px; }

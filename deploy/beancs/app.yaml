@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: http
-          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:7cdf2af26fffae0c0693a3b2f6f8dbffe3f336de94445f0411d3fcb4b14d23ee
+          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:86644c724bad1d7921ff50e9fde970a6a6a049c44fd1ebf5a0f3ca549dd313c6
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -38,6 +38,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: internal
+              containerPort: 8081
           env:
             - name: WORKSPACES_ORIGIN
               value: https://workspaces.hollowdata.com
@@ -48,7 +50,7 @@ spec:
             - name: WORKSPACES_SANDBOX_NAMESPACE
               value: dobox-workspaces
             - name: WORKSPACES_SANDBOX_IMAGE
-              value: registry.beancs.com/hollowdata/dobox-workspace-sandbox@sha256:9a920304966dc9f9a30b4a873fe7e968c3eba38789bcea84f6df05440adf92d2
+              value: registry.beancs.com/hollowdata/dobox-workspace-sandbox@sha256:dc73c03aabdcb8226bb5cd32c0e35ce9094f6aa7ef169e2b891d8a22e44df9f3
             - name: WORKSPACES_IMAGE_PULL_SECRET
               value: beancs-registry-pull
             - name: WORKSPACES_SANDBOX_ARCH
@@ -57,6 +59,29 @@ spec:
               value: local-path
             - name: WORKSPACES_MAX_PER_USER
               value: '3'
+            - name: WORKSPACES_DOCODE_URL
+              value: http://docode-workspaces.proj-dobox-hollowdata.svc.cluster.local:8110
+            - name: WORKSPACES_DOCODE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: dobox-workspaces-docode
+                  key: WORKSPACES_DOCODE_TOKEN
+            - name: WORKSPACES_MODEL_URL
+              value: http://apicred-backend.proj-apicred-hollowdata.svc.cluster.local:8103/v1
+            - name: WORKSPACES_MODEL_RESOURCE
+              value: '20'
+            - name: WORKSPACES_MODEL_CONNECT_URL
+              value: https://apicred.hollowdata.com/
+            # The BasaltPass client must allow the offline_access scope first,
+            # or sign-in fails with invalid_scope.
+            - name: WORKSPACES_OIDC_REFRESH
+              value: 'true'
+            - name: WORKSPACES_INTERNAL_ADDR
+              value: ':8081'
+            - name: WORKSPACES_DOCODE_MAX_ACTIVE
+              value: '3'
+            - name: WORKSPACES_DOCODE_MAX_SECONDS
+              value: '1200'
           envFrom:
             - secretRef:
                 name: dobox-workspaces-oidc
@@ -150,3 +175,16 @@ spec:
                 name: dobox-workspaces
                 port:
                   name: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dobox-workspaces-internal
+  namespace: proj-dobox-hollowdata
+spec:
+  selector:
+    app.kubernetes.io/name: dobox-workspaces
+  ports:
+    - name: internal
+      port: 8081
+      targetPort: internal

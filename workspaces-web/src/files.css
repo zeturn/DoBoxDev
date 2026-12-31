@@ -1,0 +1,29 @@
+.ws-file-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; }
+.ws-pane-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 1px; min-height: 38px; padding: 2px 5px 2px 10px; border-bottom: 1px solid var(--wc-border-default); }
+.ws-pane-heading h2 { flex: 1; margin: 0 5px 0 0; font-size: 12px; font-weight: 650; }
+.ws-pane-heading .wc-icon-button, .ws-pane-heading .wc-icon-btn { width: 25px; height: 27px; min-width: 25px; }
+.ws-tree { flex: 1; min-height: 0; overflow: auto; padding: 4px 0; }
+.ws-tree-row { display: flex; align-items: center; gap: 6px; min-height: 29px; padding-right: 4px; color: var(--wc-text-primary); cursor: default; font-size: 13px; }
+.ws-tree-row:hover { background: var(--wc-surface-subtle); }
+.ws-tree-row[aria-selected="true"], .ws-tree[data-drop], .ws-tree-row[data-drop] { background: var(--wc-accent-subtle); }
+.ws-tree-row:focus-visible { outline-offset: -2px; }
+.ws-tree-name { flex: 1; }
+.ws-tree-indent { width: 13px; flex: none; }
+.ws-tree-chevron { color: var(--wc-text-secondary); }
+.ws-tree-chevron[data-expanded="true"] { transform: rotate(90deg); }
+.ws-file-icon { color: var(--wc-text-secondary); }
+.ws-file-icon[data-folder="true"] { color: var(--wc-text-brand); }
+.ws-tree-row .ws-row-menu { opacity: 0; width: 23px; height: 24px; min-width: 23px; }
+.ws-tree-row:hover .ws-row-menu, .ws-tree-row:focus-within .ws-row-menu { opacity: 1; }
+.ws-tree-edit { display: flex; flex-wrap: wrap; gap: 3px; padding: 5px; flex: 1; min-width: 0; }
+.ws-tree-edit > :first-child { flex: 1 0 100%; }
+.ws-upload-status, .ws-tree-empty { padding: 7px 10px; color: var(--wc-text-secondary); font-size: 12px; }
+.ws-git-letter { font: 600 12px var(--wc-font-mono, monospace); color: var(--wc-text-secondary); }
+.ws-git-letter[data-status="M"] { color: var(--wc-text-warning); }
+.ws-git-letter[data-status="A"], .ws-git-letter[data-status="?"] { color: var(--wc-text-success); }
+.ws-git-letter[data-status="D"] { color: var(--wc-danger); }
+.ws-git-letter[data-status="R"] { color: var(--wc-text-brand); }
+.ws-context-menu { position: fixed; z-index: 1100; display: flex; flex-direction: column; width: 196px; padding: 4px; background: var(--wc-surface-canvas); border: 1px solid var(--wc-border-strong); border-radius: var(--wc-radius-sm); }
+.ws-context-menu > :is(a, button) { justify-content: flex-start; gap: 8px; border: 0; font-size: 13px; min-height: 33px; padding-inline: 8px; color: var(--wc-text-primary); }
+.ws-context-menu > .ws-danger-text { color: var(--wc-danger); }
+@media (pointer: coarse) { .ws-tree-row .ws-row-menu { opacity: 1; width: 44px; height: 44px; } .ws-tree-row { min-height: 44px; } }

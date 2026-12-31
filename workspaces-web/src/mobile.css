@@ -1,0 +1,50 @@
+.ws-mobile-nav { display: none; }
+@media (max-width: 767px) {
+  .ws-app { height: 100dvh; }
+  .ws-header { min-height: 48px; }
+  .ws-header .ws-header-actions button, .ws-workspace-toolbar .wc-icon-button,
+  .ws-workspace-toolbar .wc-icon-btn, .ws-list-tools > button { width: 44px; min-width: 44px; min-height: 44px; }
+  .ws-workspace-toolbar { padding-inline: 3px; gap: 3px; }
+  .ws-workspace-toolbar h1 { flex: 1; }
+  .ws-workspace-toolbar .ws-state { flex: none; }
+  .ws-workspace-actions { gap: 0; }
+  .ws-workspace-actions .ws-desktop-action { display: none; }
+  .ws-studio { flex-direction: column; }
+  .ws-studio > .ws-resize, .ws-center > .ws-resize { display: none; }
+  .ws-studio:not([data-panel="files"]) > .ws-sidebar,
+  .ws-studio:not([data-panel="files"]) > .ws-activity-bar,
+  .ws-studio:not([data-panel="ai"]) > .ws-ai-slot,
+  .ws-studio[data-panel="files"] > .ws-center,
+  .ws-studio[data-panel="ai"] > .ws-center,
+  .ws-studio[data-panel="terminal"] .ws-editor-slot,
+  .ws-studio[data-panel="terminal"] .ws-source-diff,
+  .ws-studio[data-panel="editor"] .ws-terminal-pane { display: none; }
+  .ws-studio > .ws-sidebar, .ws-studio > .ws-ai-slot { flex: 1; max-width: none; min-height: 0; }
+  .ws-studio[data-panel="terminal"] .ws-terminal-pane { flex: 1; max-height: none; }
+  .ws-studio .ws-activity-bar { flex: 0 0 auto; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--wc-border-default); padding: 0 4px; gap: 4px; }
+  .ws-studio .ws-activity-bar > button { width: 49px; height: 44px; border-left: 0; border-bottom: 2px solid transparent; }
+  .ws-studio .ws-activity-bar > button[aria-pressed="true"] { border-bottom-color: var(--wc-accent); }
+  .ws-pane-heading { min-height: 45px; padding: 1px 3px 1px 8px; }
+  .ws-pane-heading .wc-icon-button, .ws-pane-heading .wc-icon-btn { width: 44px; min-width: 44px; height: 44px; }
+  .ws-tree-row { min-height: 44px; }
+  .ws-tree-row .ws-row-menu { opacity: 1; min-width: 44px; height: 44px; }
+  .ws-tab { min-height: 44px; }
+  .ws-tab > button:first-child, .ws-tab > button:last-child { min-height: 44px; }
+  .ws-tab > button:last-child { min-width: 44px; }
+  .ws-mobile-nav { display: flex; flex: none; justify-content: space-around; border-top: 1px solid var(--wc-border-default); background: var(--wc-surface-subtle); padding-bottom: env(safe-area-inset-bottom, 0); }
+  .ws-mobile-nav > button { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; min-height: 49px; border-radius: 0; padding: 4px 2px; font-size: 11px; color: var(--wc-text-secondary); }
+  .ws-mobile-nav > button[aria-pressed="true"] { color: var(--wc-text-brand); background: var(--wc-accent-subtle); }
+  .ws-terminal-tab > button, .ws-terminal-tools > button, .ws-terminal-header > button,
+  .ws-terminal-find > button, .ws-ai-header > button, .ws-editor-toolbar > button { min-height: 44px; min-width: 44px; }
+  .ws-terminal-header > strong { display: none; }
+  .ws-terminal-tools { flex-wrap: wrap; }
+  .ws-terminal-cwd { flex: 1 0 100%; padding: 4px 3px 0; }
+  .ws-terminal-find { flex-wrap: wrap; }
+  .ws-ai-examples button, .ws-ai-controls button, .ws-search-result, .ws-source-entry { min-height: 44px; }
+  .ws-context-menu > * { min-height: 39px; }
+  .ws-project-link, .ws-link-button, .ws-home .ws-page-actions button { min-height: 44px; }
+  .ws-statusbar { gap: 7px; }
+  .ws-list-tools .wc-select__control, .ws-list-tools .wc-textfield__input,
+  .ws-ai-controls .wc-select__control { min-height: 44px; }
+  .ws-app .wc-textfield__input { font-size: 16px; }
+}

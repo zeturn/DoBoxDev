@@ -26,14 +26,16 @@ FROM gcr.io/distroless/static-debian12:nonroot AS controller
 COPY --from=tools /out/dobox-workspaces /usr/bin/dobox-workspaces
 COPY --from=web /build/dist /app/ui
 USER 10001:10001
-EXPOSE 8080
+EXPOSE 8080 8081
 ENTRYPOINT ["/usr/bin/dobox-workspaces"]
 
 FROM python:3.12-bookworm AS sandbox
 COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
 COPY --from=node-runtime /usr/local/lib/node_modules /usr/local/lib/node_modules
 COPY --from=file-helper /usr/local/go /usr/local/go
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+RUN git --version \
+    && pip install --no-cache-dir pytest \
+    && ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && groupadd --gid 10001 dobox \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /workspace --shell /bin/bash dobox \
@@ -42,5 +44,9 @@ COPY --from=file-helper /out/dobox-files /usr/local/bin/dobox-files
 WORKDIR /workspace
 ENV HOME=/workspace
 ENV PATH=/usr/local/go/bin:$PATH
+# The volume belongs to root, so git would refuse it. tini collects finished processes.
+RUN git config --system --add safe.directory '*' \
+    && apt-get update && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
 USER 10001:10001
-CMD ["/usr/bin/sleep", "infinity"]
+CMD ["/usr/bin/tini", "--", "/usr/bin/sleep", "infinity"]

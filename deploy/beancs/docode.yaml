@@ -1,0 +1,168 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: docode-workspaces
+  namespace: proj-dobox-hollowdata
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: docode-workspaces
+  namespace: proj-dobox-hollowdata
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: docode-workspaces
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: docode-workspaces
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: beancs-registry-pull
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: http
+          image: registry.beancs.com/hollowdata/docode-workspaces@sha256:a67c04380e8fb0be179f1c4b2f3f2e8732bc20f502235c246d540240aa014c16
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8110
+          env:
+            - name: DOCODE_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: dobox-workspaces-docode
+                  key: WORKSPACES_DOCODE_TOKEN
+            - name: DOCODE_CONTROLLER_URL
+              value: http://dobox-workspaces-internal.proj-dobox-hollowdata.svc.cluster.local:8081
+            - name: DOCODE_WORKSPACES_MAX_ACTIVE
+              value: '3'
+            - name: DOCODE_DATABASE_PATH
+              value: /data/docode.sqlite3
+            - name: DOCODE_ARTIFACT_DIR
+              value: /data/artifacts
+          readinessProbe:
+            httpGet:
+              port: http
+              path: /healthz
+          livenessProbe:
+            httpGet:
+              port: http
+              path: /healthz
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: docode-workspaces
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: docode-workspaces
+  namespace: proj-dobox-hollowdata
+spec:
+  selector:
+    app.kubernetes.io/name: docode-workspaces
+  ports:
+    - name: http
+      port: 8110
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: docode-workspaces
+  namespace: proj-dobox-hollowdata
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: docode-workspaces
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dobox-workspaces
+      ports:
+        - protocol: TCP
+          port: 8110
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dobox-workspaces
+      ports:
+        - protocol: TCP
+          port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dobox-workspaces-docode-internal
+  namespace: proj-dobox-hollowdata
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: dobox-workspaces
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 8080
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: docode-workspaces
+      ports:
+        - protocol: TCP
+          port: 8081
