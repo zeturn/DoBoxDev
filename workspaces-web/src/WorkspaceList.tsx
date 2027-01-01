@@ -1,14 +1,23 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowUpRight, Box, Play, Plus, RotateCw, Search, Square, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowUpRight, Box, Play, Plus, RotateCw, Square, Trash2 } from 'lucide-react'
+import { parseWorkspaceApps, WorkspaceShell, type ShellLink } from '@zeturn/watercolor-workspace'
+import type { AccountActions } from './AccountMenu'
 import { api, workspacePath, type Project } from './api'
-import { Button, EmptyState, ErrorMessage, IconButton, Loading, Menu, Modal, Page, Select, Status, TextField, useConfirm } from './ui'
+import { useText } from './text'
+import { Button, EmptyState, ErrorMessage, IconButton, Loading, Menu, Modal, Select, Status, TextField, useConfirm } from './ui'
 
-const states = [
-  { value: '', label: 'All statuses' }, { value: 'running', label: 'Running' }, { value: 'stopped', label: 'Stopped' },
-  { value: 'starting', label: 'Starting' }, { value: 'stopping', label: 'Stopping' }, { value: 'deleting', label: 'Deleting' },
-]
+const product = { id: 'dobox', name: 'Workspaces', icon: Box }
+const PlainLink: ShellLink = props => <a {...props} />
+const filters: Project['state'][] = ['running', 'stopped', 'starting', 'stopping', 'deleting']
 
-export function WorkspaceList({ open }: { open: (id: string) => void }) {
+export function WorkspaceList({ account, apps, notice, open }: {
+  account: AccountActions
+  apps?: unknown
+  notice?: ReactNode
+  open: (id: string) => void
+}) {
+  const { t, states, failure } = useText()
+  const menuApps = useMemo(() => parseWorkspaceApps(JSON.stringify(apps)), [apps])
   const [projects, setProjects] = useState<Project[]>()
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
@@ -16,8 +25,8 @@ export function WorkspaceList({ open }: { open: (id: string) => void }) {
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState<string[]>([])
-  const [error, setError] = useState('')
-  const [createError, setCreateError] = useState('')
+  const [error, setError] = useState<unknown>()
+  const [createError, setCreateError] = useState<unknown>()
   const attempted = useRef('')
   const sequence = useRef(0)
   const confirm = useConfirm()
@@ -27,7 +36,7 @@ export function WorkspaceList({ open }: { open: (id: string) => void }) {
     try {
       const items = await api<Project[]>('/workspaces')
       if (request === sequence.current) setProjects(items)
-    } catch (error) { if (request === sequence.current) setError((error as Error).message) }
+    } catch (error) { if (request === sequence.current) setError(error) }
   }, [])
 
   useEffect(() => {
@@ -39,7 +48,7 @@ export function WorkspaceList({ open }: { open: (id: string) => void }) {
   async function create(event: FormEvent) {
     event.preventDefault()
     if (creating || !name.trim()) return
-    setCreateError('')
+    setCreateError(undefined)
     setCreating(true)
     attempted.current ||= crypto.randomUUID().replaceAll('-', '')
     try {
@@ -48,60 +57,66 @@ export function WorkspaceList({ open }: { open: (id: string) => void }) {
         body: JSON.stringify({ name: name.trim(), id: attempted.current }),
       })
       open(project.id)
-    } catch (error) { setCreateError((error as Error).message) }
+    } catch (error) { setCreateError(error) }
     finally { setCreating(false) }
   }
 
   async function action(project: Project, operation: 'open' | 'stop' | 'delete') {
     if (busy.includes(project.id)) return
-    if (operation === 'delete' && !await confirm({ title: 'Delete workspace?', message: 'Permanently delete “' + project.name + '” and its saved files?', confirmText: 'Delete', variant: 'danger' })) return
-    if (operation === 'stop' && !await confirm({ title: 'Stop workspace?', message: 'Running processes and AI tasks will stop.', confirmText: 'Stop' })) return
+    if (operation === 'delete' && !await confirm({ title: t.deleteTitle, message: t.deleteMessage.replace('{name}', () => project.name), confirmText: t.delete, cancelText: t.cancel, variant: 'danger' })) return
+    if (operation === 'stop' && !await confirm({ title: t.stopTitle, message: t.stopMessage, confirmText: t.stop, cancelText: t.cancel })) return
     setBusy(current => [...current, project.id])
-    setError('')
+    setError(undefined)
     try {
       await api(workspacePath(project.id, operation === 'delete' ? '' : '/' + operation), { method: operation === 'delete' ? 'DELETE' : 'POST' })
       await refresh()
-    } catch (error) { setError((error as Error).message) }
+    } catch (error) { setError(error) }
     finally { setBusy(current => current.filter(id => id !== project.id)) }
   }
 
   const filtered = projects?.filter(project => (!status || project.state === status) && project.name.toLowerCase().includes(search.trim().toLowerCase()))
   const close = () => { if (!creating) setShowForm(false) }
 
-  return <main className="ws-home"><Page title="Workspaces" actions={
-    <Button tone="primary" icon={Plus} onClick={() => { attempted.current = ''; setName(''); setCreateError(''); setShowForm(true) }}>New workspace</Button>
-  }>
-    <div className="ws-list-tools">
-      <TextField value={search} onChange={setSearch} aria-label="Search workspaces" placeholder="Search workspaces" startAdornment={<Search size={16} />} />
-      <Select ariaLabel="Workspace status" value={status} options={states} onChange={setStatus} />
-      <IconButton icon={RotateCw} label="Refresh workspaces" onClick={() => { setError(''); void refresh() }} />
-    </div>
-    <ErrorMessage error={error} clear={() => setError('')} />
-    {filtered === undefined ? !error && <Loading block label="Loading workspaces…" /> : filtered.length ?
-      <section className="ws-project-list" aria-label="Workspaces">
-        <div className="ws-project-labels"><span>Name</span><span>Status</span><span /></div>
+  const startNew = () => { attempted.current = ''; setName(''); setCreateError(undefined); setShowForm(true) }
+
+  return <WorkspaceShell product={product} link={PlainLink} nav={[{ href: '/', label: t.workspaces, icon: Box, current: true }]} apps={menuApps}
+    search={{ label: t.search, value: search, onChange: setSearch }} account={{ name: account.name, onSignOut: account.signOut }}
+    primary={<Button tone="primary" size="md" fullWidth icon={Plus} className="ws-new" onClick={startNew}>{t.newWorkspace}</Button>}>
+    {notice}
+    <header className="ws-page-head">
+      <h1>{t.workspaces}</h1>
+      <div className="ws-list-tools">
+        <Button tone="primary" icon={Plus} className="ws-new-phone" onClick={startNew}>{t.newWorkspace}</Button>
+        <Select ariaLabel={t.status} value={status} options={[{ value: '', label: t.allStatuses }, ...filters.map(value => ({ value, label: states[value] }))]} onChange={setStatus} />
+        <IconButton icon={RotateCw} label={t.refresh} onClick={() => { setError(undefined); void refresh() }} />
+      </div>
+    </header>
+    {error !== undefined && <ErrorMessage error={failure(error)} clear={() => setError(undefined)} clearLabel={t.dismiss} />}
+    {filtered === undefined ? error === undefined && <Loading block label={t.loading} /> : filtered.length ?
+      <section className="ws-project-list" aria-label={t.workspaces}>
+        <div className="ws-project-labels"><span>{t.name}</span><span>{t.status}</span><span /></div>
         {filtered.map(project => <div className="ws-project-row" key={project.id}>
           <Button tone="ghost" className="ws-project-link" disabled={project.state === 'deleting'} onClick={() => open(project.id)}>
             <span className="ws-project-icon"><Box size={19} strokeWidth={1.7} /></span>
             <span className="ws-truncate" title={project.name}>{project.name}</span><ArrowUpRight size={14} className="ws-project-arrow" />
           </Button>
-          <Status state={project.state} />
-          <Menu label={'Actions for ' + project.name} items={[
-            { key: 'start', label: 'Start', icon: <Play size={14} />, disabled: project.state !== 'stopped' || busy.includes(project.id), onSelect: () => void action(project, 'open') },
-            { key: 'stop', label: 'Stop', icon: <Square size={14} />, disabled: !['running', 'starting'].includes(project.state) || busy.includes(project.id), onSelect: () => void action(project, 'stop') },
-            { key: 'delete', label: 'Delete', icon: <Trash2 size={14} />, danger: true, disabled: project.state === 'deleting' || busy.includes(project.id), onSelect: () => void action(project, 'delete') },
+          <Status state={project.state} label={states[project.state]} />
+          <Menu label={t.actionsFor + project.name} items={[
+            { key: 'start', label: t.start, icon: <Play size={14} />, disabled: project.state !== 'stopped' || busy.includes(project.id), onSelect: () => void action(project, 'open') },
+            { key: 'stop', label: t.stop, icon: <Square size={14} />, disabled: !['running', 'starting'].includes(project.state) || busy.includes(project.id), onSelect: () => void action(project, 'stop') },
+            { key: 'delete', label: t.delete, icon: <Trash2 size={14} />, danger: true, disabled: project.state === 'deleting' || busy.includes(project.id), onSelect: () => void action(project, 'delete') },
           ]} />
         </div>)}
       </section>
-      : <EmptyState icon={Box} title={projects?.length ? 'No matching workspaces' : 'No workspaces yet'} />}
-    <Modal open={showForm} onClose={close} title="New workspace" size="sm" footer={<>
-      <Button onClick={close} disabled={creating}>Cancel</Button>
-      <Button type="submit" form="ws-create-workspace" tone="primary" disabled={creating || !name.trim()} loading={creating}>Create workspace</Button>
+      : <EmptyState icon={Box} title={projects?.length ? t.noMatch : t.empty} />}
+    <Modal open={showForm} onClose={close} title={t.newWorkspace} size="sm" footer={<>
+      <Button onClick={close} disabled={creating}>{t.cancel}</Button>
+      <Button type="submit" form="ws-create-workspace" tone="primary" disabled={creating || !name.trim()} loading={creating}>{t.create}</Button>
     </>}>
       <form id="ws-create-workspace" onSubmit={create}>
-        <TextField label="Workspace name" value={name} onChange={setName} required maxLength={60} autoFocus placeholder="My project" />
-        <ErrorMessage error={createError} />
+        <TextField label={t.workspaceName} value={name} onChange={setName} required maxLength={60} autoFocus placeholder={t.namePlaceholder} />
+        {createError !== undefined && <ErrorMessage error={failure(createError)} />}
       </form>
     </Modal>
-  </Page></main>
+  </WorkspaceShell>
 }

@@ -9,12 +9,6 @@ a { color: var(--wc-text-brand); }
 svg { vertical-align: middle; flex-shrink: 0; }
 * { scrollbar-color: var(--wc-border-strong) transparent; scrollbar-width: thin; }
 .ws-app { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-.ws-header { flex: 0 0 56px; display: flex; gap: 14px; align-items: center; padding: 0 20px; background: var(--wc-surface-canvas); border-bottom: 1px solid var(--wc-border-default); }
-.ws-header .ws-brand { padding: 0; gap: 9px; color: var(--wc-text-primary); font-size: 15px; }
-.ws-brand-mark, .ws-login-mark { display: inline-grid; place-items: center; width: 31px; height: 31px; background: var(--wc-accent); color: var(--wc-text-on-accent); border-radius: 6px; }
-.ws-header-separator { height: 20px; border-left: 1px solid var(--wc-border-default); }
-.ws-header-section { color: var(--wc-text-secondary); font-size: 13px; }
-.ws-header-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .ws-avatar { display: grid; place-items: center; width: 28px; height: 28px; margin-left: 5px; padding: 0; border: 0; border-radius: 50%; background: var(--wc-accent); color: var(--wc-text-on-accent); font-size: 12px; font-weight: 650; line-height: 1; cursor: pointer; }
 .ws-avatar:hover { background: var(--wc-accent-hover); }
 .ws-avatar:focus-visible { outline-offset: 2px; }
@@ -26,25 +20,26 @@ svg { vertical-align: middle; flex-shrink: 0; }
 .ws-error-message { justify-content: space-between; }
 .ws-danger-text { color: var(--wc-danger); }
 .ws-muted { color: var(--wc-text-secondary); }
-.ws-login { flex: 1; display: grid; place-items: center; padding: 20px; }
-.ws-login-content { display: grid; justify-items: center; gap: 20px; padding-bottom: 8vh; }
-.ws-login-mark { width: 58px; height: 58px; border-radius: 10px; }
-.ws-login h1 { font-size: 30px; letter-spacing: -.03em; }
+.ws-login { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+.ws-login-card { display: grid; justify-items: stretch; gap: 18px; width: min(380px, 100%); padding: 34px 30px; border: 1px solid var(--wc-border-subtle); border-radius: var(--wc-radius-xl); background: var(--wc-surface-1); text-align: center; }
+.ws-login-mark { display: grid; place-items: center; justify-self: center; width: 52px; height: 52px; border-radius: var(--wc-radius-lg); background: var(--wc-accent-subtle); color: var(--wc-text-brand); }
+.ws-login h1 { font-size: 24px; letter-spacing: -.03em; }
+.ws-login .ws-app-notice { padding: 0; text-align: start; }
+.ws-login .ws-link-button { min-height: 42px; border-radius: var(--wc-radius-lg); font-weight: 600; }
+.ws-new.ws-new { min-height: 42px; }
+.ws-page-head, .ws-list-tools { display: flex; align-items: center; gap: 8px; }
+.ws-page-head { justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+.ws-page-head h1 { font-size: 24px; letter-spacing: -.035em; line-height: 1.2; }
+.ws-list-tools .ws-select { width: 140px; }
+.ws-list-tools .ws-new-phone { display: none; }
+.wcw-main > .ws-app-notice { padding: 0 0 16px; }
 .ws-link-button { display: inline-flex; gap: 10px; align-items: center; justify-content: center; min-height: 34px; padding: 0 12px; border: 1px solid var(--wc-border-default); border-radius: var(--wc-radius-sm); text-decoration: none; }
 .ws-link-button:hover { background: var(--wc-bg-surface-hover); }
 .ws-link-primary { background: var(--wc-accent); border-color: var(--wc-accent); color: var(--wc-text-on-accent); }
 .ws-link-primary:hover { background: var(--wc-accent-hover); }
-.ws-home { flex: 1; overflow: auto; }
-.ws-home .ws-page { max-width: 1080px; padding: 54px 28px; margin: auto; }
-.ws-page-head, .ws-list-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ws-page-head { margin-bottom: 26px; }
-.ws-page-heading h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.035em; line-height: 1.12; }
-.ws-list-tools { justify-content: flex-start; margin-bottom: 18px; }
-.ws-list-tools > :first-child { flex: 1; max-width: 340px; }
-.ws-list-tools .ws-select { width: 154px; }
-.ws-project-list { border: 1px solid var(--wc-border-default); border-radius: var(--wc-radius-sm); }
+.ws-project-list { border: 1px solid var(--wc-border-subtle); border-radius: var(--wc-radius-xl); }
 .ws-project-labels, .ws-project-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(88px, 130px) 32px; align-items: center; gap: 12px; padding: 7px 12px; }
-.ws-project-labels { background: var(--wc-surface-subtle); color: var(--wc-text-secondary); font-size: 12px; padding: 10px 16px; }
+.ws-project-labels { background: var(--wc-surface-subtle); color: var(--wc-text-secondary); font-size: 12px; padding: 10px 16px; border-radius: var(--wc-radius-xl) var(--wc-radius-xl) 0 0; }
 .ws-project-row { min-height: 58px; border-top: 1px solid var(--wc-border-default); }
 .ws-project-row > * { justify-self: start; }
 .ws-project-row .ws-project-link { display: flex; justify-content: flex-start; width: 100%; min-width: 0; color: var(--wc-text-primary); padding: 3px; font-weight: 600; }
@@ -57,7 +52,6 @@ svg { vertical-align: middle; flex-shrink: 0; }
 .ws-field-label { display: block; margin-bottom: 4px; color: var(--wc-text-secondary); }
 .ws-select { min-width: 0; }
 .wc-btn > .wc-btn__content { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.ws-brand > .wc-btn__content { gap: 9px; }
 .ws-project-link > .wc-btn__content { gap: 11px; }
 /* Rows that are buttons: text starts at the left, extra details end at the right. */
 :is(.ws-project-link, .ws-palette-row, .ws-context-menu > button, .ws-search-result, .ws-source-entry, .ws-ai-examples > button) { justify-content: flex-start; text-align: left; font-weight: 400; }
@@ -69,10 +63,7 @@ svg { vertical-align: middle; flex-shrink: 0; }
 .wc-textfield__container--outlined:focus-within, .wc-select__container--outlined:focus-within { border-color: var(--wc-accent); box-shadow: 0 0 0 1px var(--wc-accent); outline: 0; }
 .wc-textfield__input:focus-visible, .wc-select__control:focus-visible { outline: 0; }
 @media (max-width: 767px) {
-  .ws-header { padding: 0 10px; gap: 8px; flex-basis: 50px; }
-  .ws-home .ws-page { padding: 28px 12px; }
-  .ws-page-head { gap: 6px; }
-  .ws-list-tools { gap: 6px; }
+  .ws-list-tools .ws-new-phone { display: inline-flex; }
   .ws-list-tools .ws-select { width: 117px; }
-  .ws-project-labels, .ws-project-row { grid-template-columns: minmax(0, 1fr) 82px 36px; gap: 5px; padding-inline: 6px; }
+  .ws-project-labels, .ws-project-row { grid-template-columns: minmax(0, 1fr) 82px 44px; gap: 5px; padding-inline: 6px; }
 }

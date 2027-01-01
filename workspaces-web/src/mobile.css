@@ -1,9 +1,8 @@
 .ws-mobile-nav { display: none; }
 @media (max-width: 767px) {
   .ws-app { height: 100dvh; }
-  .ws-header { min-height: 48px; }
-  .ws-header .ws-header-actions button, .ws-workspace-toolbar .wc-icon-button,
-  .ws-workspace-toolbar .wc-icon-btn, .ws-list-tools > button { width: 44px; min-width: 44px; min-height: 44px; }
+  .ws-workspace-toolbar .wc-icon-button,
+  .ws-workspace-toolbar .wc-icon-btn, .ws-list-tools > :is(.wc-icon-button, .wc-icon-btn) { width: 44px; min-width: 44px; min-height: 44px; }
   .ws-workspace-toolbar { padding-inline: 3px; gap: 3px; }
   .ws-workspace-toolbar h1 { flex: 1; }
   .ws-workspace-toolbar .ws-state { flex: none; }
@@ -47,9 +46,9 @@
   .ws-terminal-find { flex-wrap: wrap; }
   .ws-ai-examples button, .ws-ai-controls button, .ws-search-result, .ws-source-entry { min-height: 44px; }
   .ws-context-menu > * { min-height: 39px; }
-  .ws-project-link, .ws-link-button, .ws-home .ws-page-actions button { min-height: 44px; }
+  .ws-project-link, .ws-link-button, .ws-list-tools .ws-new-phone { min-height: 44px; }
   .ws-statusbar { gap: 7px; }
   .ws-list-tools .wc-select__control, .ws-list-tools .wc-textfield__input,
   .ws-ai-controls .wc-select__control { min-height: 44px; }
-  .ws-app .wc-textfield__input { font-size: 16px; }
+  .wc-textfield__input { font-size: 16px; }
 }

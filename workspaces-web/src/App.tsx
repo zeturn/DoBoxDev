@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowRight, Box } from 'lucide-react'
-import { AccountMenu } from './AccountMenu'
-import { api, type Account } from './api'
+import { Box } from 'lucide-react'
+import { api, APIError, type Account } from './api'
 import { currentWorkspace, workspaceURL } from './session'
+import { useText } from './text'
 import { Button, ErrorMessage, LinkButton, Loading, useConfirm } from './ui'
 import { Workspace } from './Workspace'
 import { WorkspaceList } from './WorkspaceList'
 
 export function App() {
+  const { t, failure } = useText()
   const [account, setAccount] = useState<Account>()
   const [selected, setSelected] = useState(currentWorkspace)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<unknown>()
   const [expired, setExpired] = useState(false)
   const [check, setCheck] = useState(0)
   const dirty = useRef(false)
@@ -22,7 +23,7 @@ export function App() {
 
   useEffect(() => {
     const reauth = (event: Event) => {
-      setError((event as CustomEvent<string>).detail || 'Your session expired. Sign in to continue.')
+      setError(new APIError(401, (event as CustomEvent<string>).detail || 'Your session expired. Sign in to continue.'))
       if (dirty.current) setExpired(true)
       else setAccount({ authenticated: false })
     }
@@ -48,7 +49,7 @@ export function App() {
     const controller = new AbortController()
     api<Account>('/account', { signal: controller.signal }).then(value => {
       if (!controller.signal.aborted) { setAccount(value); setExpired(false) }
-    }).catch(error => { if (!controller.signal.aborted) setError(error.message) })
+    }).catch(error => { if (!controller.signal.aborted) setError(error) })
     return () => controller.abort()
   }, [check])
 
@@ -64,34 +65,31 @@ export function App() {
       await api('/logout', { method: 'POST' })
       setExpired(false)
       setAccount({ authenticated: false })
-    } catch (error) { setError((error as Error).message) }
+    } catch (error) { setError(error) }
   }
 
   const login = '/auth/login?' + new URLSearchParams({ return: workspaceURL(selected) })
-  const profile = { name: account?.name || 'Account', signOut: () => void signOut() }
-  return <div className="ws-app">
-    {!(selected && account?.authenticated) && <header className="ws-header">
-      <Button tone="ghost" className="ws-brand" onClick={() => void navigate('')} aria-label="HollowData workspace list">
-        <span className="ws-brand-mark"><Box size={19} strokeWidth={1.8} /></span><strong>HollowData</strong>
-      </Button>
-      <span className="ws-header-separator" /><span className="ws-header-section">Workspaces</span>
-      <div className="ws-header-actions">
-        {account?.authenticated && <AccountMenu {...profile} />}
-      </div>
-    </header>}
-    {error && <div className="ws-app-notice"><ErrorMessage error={error} clear={account && !expired ? () => setError('') : undefined} />
-      {expired && <div className="ws-inline"><LinkButton href={login} target="_blank" rel="noreferrer">Sign in</LinkButton>
-        <Button onClick={() => { setError(''); setCheck(value => value + 1) }}>Check session</Button></div>}</div>}
-    {account === undefined ? error ? <main className="ws-login"><Button onClick={() => { setError(''); setCheck(value => value + 1) }}>Try again</Button></main> : <Loading block label="Loading…" />
-      : !account.authenticated ? <main className="ws-login">
-        <div className="ws-login-content">
-          <span className="ws-login-mark"><Box size={32} strokeWidth={1.4} /></span>
-          <h1>Workspaces</h1>
-          {new URLSearchParams(location.search).has('login') && <ErrorMessage error="Sign-in did not finish. Try again." />}
-          <LinkButton primary href={login}>Continue with BasaltPass <ArrowRight size={16} /></LinkButton>
-        </div>
-      </main> : selected
-        ? <Workspace key={selected} id={selected} office={account.office} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
-        : <WorkspaceList open={id => void navigate(id)} />}
+  const profile = { name: account?.name || t.accountFallback, signOut: () => void signOut() }
+  const retry = () => { setError(undefined); setCheck(value => value + 1) }
+  const notice = error !== undefined && <div className="ws-app-notice">
+    <ErrorMessage error={failure(error)} clear={account && !expired ? () => setError(undefined) : undefined} clearLabel={t.dismiss} />
+    {expired && <div className="ws-inline"><LinkButton href={login} target="_blank" rel="noreferrer">{t.signIn}</LinkButton>
+      <Button onClick={retry}>{t.checkSession}</Button></div>}
   </div>
+
+  if (account?.authenticated && !selected) return <WorkspaceList account={profile} apps={account.apps} notice={notice} open={id => void navigate(id)} />
+  if (account?.authenticated) return <div className="ws-app">{notice}
+    <Workspace key={selected} id={selected} office={account.office} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
+  </div>
+  return <main className="ws-login">
+    {!account && !notice ? <Loading block label={t.loading} /> : <div className="ws-login-card">
+      <span className="ws-login-mark"><Box size={26} strokeWidth={1.6} /></span>
+      <h1>{t.workspaces}</h1>
+      {notice}
+      {account ? <>
+        {!notice && new URLSearchParams(location.search).has('login') && <ErrorMessage error={t.signInFailed} />}
+        <LinkButton primary href={login}>{t.signInWith}</LinkButton>
+      </> : <Button onClick={retry}>{t.tryAgain}</Button>}
+    </div>}
+  </main>
 }

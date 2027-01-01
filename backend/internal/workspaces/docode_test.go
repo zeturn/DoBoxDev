@@ -167,7 +167,7 @@ func TestDoCodeGrantAndModelProxy(t *testing.T) {
 			t.Fatalf("model reply: %d %s", w.Code, w.Body.String())
 		}
 	}
-	public := HandlerWithDoCode(d.auth, nil, t.TempDir(), "", d)
+	public := HandlerWithDoCode(d.auth, nil, t.TempDir(), Products{}, d)
 	for _, endpoint := range []string{chat, "/api/projects/" + testWorkspace + "/exec", "/internal/task/finished"} {
 		if w := callHandler(public, "POST", endpoint, nil, cookie, testGrant); w.Code != 404 {
 			t.Fatalf("internal endpoint exposed: %s %d", endpoint, w.Code)
@@ -213,7 +213,7 @@ func TestDoCodeModelStates(t *testing.T) {
 				})
 			}
 			d.modelHTTP = testHTTP(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tc.models) })
-			w := callHandler(HandlerWithDoCode(d.auth, nil, t.TempDir(), "", d), "GET", "/api/docode", nil, cookie, "")
+			w := callHandler(HandlerWithDoCode(d.auth, nil, t.TempDir(), Products{}, d), "GET", "/api/docode", nil, cookie, "")
 			var state modelState
 			if err := json.Unmarshal(w.Body.Bytes(), &state); w.Code != 200 || err != nil || state.State != tc.state {
 				t.Fatalf("model state: %d %s", w.Code, w.Body.String())
@@ -264,7 +264,7 @@ func TestDoCodeChats(t *testing.T) {
 			w.WriteHeader(404)
 		}
 	})
-	handler := HandlerWithDoCode(d.auth, nil, t.TempDir(), "", d)
+	handler := HandlerWithDoCode(d.auth, nil, t.TempDir(), Products{}, d)
 	base := "/api/workspaces/" + testWorkspace
 	w := callHandler(handler, "GET", base+"/chats", nil, cookie, "")
 	var chats []chatView
@@ -310,7 +310,7 @@ func TestDoCodeTaskAdmissionAndOwnership(t *testing.T) {
 		payload["status"] = "queued"
 		writeJSON(w, 202, payload)
 	})
-	handler := HandlerWithDoCode(d.auth, nil, t.TempDir(), "", d)
+	handler := HandlerWithDoCode(d.auth, nil, t.TempDir(), Products{}, d)
 	for _, route := range []string{"/api/workspaces/" + strings.Repeat("f", 32) + "/tasks", "/api/workspaces/" + testWorkspace + "/tasks/" + testTask} {
 		if w := callHandler(handler, "GET", route, nil, cookie, ""); w.Code != 404 {
 			t.Fatalf("%s: %d", route, w.Code)
@@ -491,7 +491,7 @@ func TestDoCodeCancelKeepsGrantUntilRecorded(t *testing.T) {
 		}
 		writeJSON(w, 200, map[string]any{"task": map[string]any{"id": testTask, "status": "stopped", "changed_files": []map[string]string{{"path": "a", "status": "M"}}}, "events": []any{}})
 	})
-	w := callHandler(HandlerWithDoCode(d.auth, nil, t.TempDir(), "", d), "POST", "/api/workspaces/"+testWorkspace+"/tasks/"+testTask+"/cancel", nil, cookie, "")
+	w := callHandler(HandlerWithDoCode(d.auth, nil, t.TempDir(), Products{}, d), "POST", "/api/workspaces/"+testWorkspace+"/tasks/"+testTask+"/cancel", nil, cookie, "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"path":"a"`) {
 		t.Fatalf("cancel: %d %s", w.Code, w.Body.String())
 	}
