@@ -30,14 +30,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
 export const useConfirm = () => useContext(ConfirmContext)
 
-export function ErrorMessage({ error, clear }: { error: string; clear?: () => void }) {
+export function ErrorMessage({ error, clear, clearLabel = 'Dismiss message' }: { error: string; clear?: () => void; clearLabel?: string }) {
   return error && <Alert severity="error"><div className="ws-error-message">
-    <span>{error}</span>{clear && <IconButton icon={X} label="Dismiss message" onClick={clear} />}
+    <span>{error}</span>{clear && <IconButton icon={X} label={clearLabel} onClick={clear} />}
   </div></Alert>
 }
 
-export function Status({ state }: { state: Project['state'] }) {
-  return <Chip className="ws-state" label={state[0].toUpperCase() + state.slice(1)} variant="outlined" size="sm"
+export function Status({ state, label = state[0].toUpperCase() + state.slice(1) }: { state: Project['state']; label?: string }) {
+  return <Chip className="ws-state" label={label} variant="outlined" size="sm"
     color={state === 'running' ? 'success' : state === 'stopped' ? 'default' : 'warning'} />
 }
 

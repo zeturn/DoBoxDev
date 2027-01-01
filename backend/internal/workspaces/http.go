@@ -29,22 +29,29 @@ type server struct {
 	uploads     chan struct{}
 	downloads   chan struct{}
 	docode      *DoCode
-	office      string
+	products    Products
+}
+
+// Products are the other products that the interface works with.
+type Products struct {
+	// Office is the origin that edits Office files in a frame, or empty.
+	Office string
+	// Apps is the JSON list for the apps menu, or nil.
+	Apps json.RawMessage
 }
 
 type accountHandler func(http.ResponseWriter, *http.Request, Account, string)
 
 func Handler(auth *Auth, runtime *Runtime, dist string) http.Handler {
-	return HandlerWithDoCode(auth, runtime, dist, "", nil)
+	return HandlerWithDoCode(auth, runtime, dist, Products{}, nil)
 }
 
-// office is the origin that edits Office files in a frame, or empty.
-func HandlerWithDoCode(auth *Auth, runtime *Runtime, dist, office string, docode *DoCode) http.Handler {
-	return handlerWithFiles(auth, runtime, dist, office, docode, runtime)
+func HandlerWithDoCode(auth *Auth, runtime *Runtime, dist string, products Products, docode *DoCode) http.Handler {
+	return handlerWithFiles(auth, runtime, dist, products, docode, runtime)
 }
 
-func handlerWithFiles(auth *Auth, runtime *Runtime, dist, office string, docode *DoCode, files workspaceFileRuntime) http.Handler {
-	s := &server{docode: docode, office: office, auth: auth, runtime: runtime, files: files, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24),
+func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, products Products, docode *DoCode, files workspaceFileRuntime) http.Handler {
+	s := &server{docode: docode, products: products, auth: auth, runtime: runtime, files: files, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24),
 		uploads: make(chan struct{}, 4), downloads: make(chan struct{}, 4)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -79,8 +86,8 @@ func handlerWithFiles(auth *Auth, runtime *Runtime, dist, office string, docode 
 		http.ServeFile(w, r, filepath.Join(dist, "favicon.svg"))
 	})
 	frames := "'none'"
-	if office != "" {
-		frames = office
+	if products.Office != "" {
+		frames = products.Office
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -115,8 +122,11 @@ func (s *server) protected(handler accountHandler) http.HandlerFunc {
 func (s *server) account(w http.ResponseWriter, r *http.Request) {
 	if account, ok := s.auth.Account(r); ok {
 		reply := map[string]any{"authenticated": true, "name": account.Name}
-		if s.office != "" {
-			reply["office"] = s.office
+		if s.products.Office != "" {
+			reply["office"] = s.products.Office
+		}
+		if s.products.Apps != nil {
+			reply["apps"] = s.products.Apps
 		}
 		writeJSON(w, http.StatusOK, reply)
 		return

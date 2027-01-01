@@ -3,6 +3,8 @@ export interface Account {
   name?: string
   /** Where Office runs, when this server has one. */
   office?: string
+  /** For the apps menu. The shell checks it. */
+  apps?: unknown
 }
 
 export interface Project {

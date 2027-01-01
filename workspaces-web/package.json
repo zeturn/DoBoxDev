@@ -30,6 +30,7 @@
     "@zeturn/watercolor-core": "^2.0.3",
     "@zeturn/watercolor-icons-lucide-react": "^2.0.3",
     "@zeturn/watercolor-react": "^2.0.3",
+    "@zeturn/watercolor-workspace": "file:packages/zeturn-watercolor-workspace-0.2.0.tgz",
     "codemirror": "^6.0.1",
     "lucide-react": "^1.98.0",
     "react": "^19.0.0",

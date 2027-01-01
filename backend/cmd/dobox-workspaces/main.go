@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"net"
@@ -86,8 +87,16 @@ func run(ctx context.Context) error {
 	if office != "" && !workspaces.ValidOrigin(office) {
 		return errors.New("invalid WORKSPACES_OFFICE_ORIGIN")
 	}
+	products := workspaces.Products{Office: office}
+	if apps := os.Getenv("WORKSPACES_APPS"); apps != "" {
+		var list []json.RawMessage
+		if json.Unmarshal([]byte(apps), &list) != nil {
+			return errors.New("WORKSPACES_APPS must be a JSON array")
+		}
+		products.Apps = json.RawMessage(apps)
+	}
 	server := &http.Server{
-		Addr: ":" + setting("PORT", "8080"), Handler: workspaces.HandlerWithDoCode(auth, runtime, dist, office, docode),
+		Addr: ":" + setting("PORT", "8080"), Handler: workspaces.HandlerWithDoCode(auth, runtime, dist, products, docode),
 		ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 75 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}

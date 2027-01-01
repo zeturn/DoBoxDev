@@ -47,6 +47,9 @@ spec:
               value: https://auth.hollowdata.com/api/v1
             - name: WORKSPACES_OFFICE_ORIGIN
               value: https://office.hollowdata.com
+            # The same list as WORKSPACE_APPS of Office.
+            - name: WORKSPACES_APPS
+              value: '[{"id":"office","name":{"zh":"Office","en":"Office"},"url":"https://office.hollowdata.com"},{"id":"objectary","name":{"zh":"Objectary","en":"Objectary"},"url":"https://objectary.hollowdata.com"},{"id":"renote","name":{"zh":"Renote","en":"Renote"},"url":"https://renote.hollowdata.com"},{"id":"recal","name":{"zh":"Recal","en":"Recal"},"url":"https://recal.hollowdata.com"},{"id":"relock","name":{"zh":"Relock","en":"Relock"},"url":"https://relock.hollowdata.com"},{"id":"recv","name":{"zh":"Recv","en":"Recv"},"url":"https://recv.hollowdata.com"},{"id":"weavint","name":{"zh":"WeavInt","en":"WeavInt"},"url":"https://weavint.hollowdata.com"},{"id":"dobox","name":{"zh":"DoBox","en":"DoBox"},"url":"https://workspaces.hollowdata.com"}]'
             - name: WORKSPACES_OIDC_BACKEND
               value: http://basaltpass-backend.basaltpass.svc.cluster.local:8101
             - name: WORKSPACES_SANDBOX_NAMESPACE

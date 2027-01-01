@@ -1,32 +1,7 @@
 import type { ReactNode } from "react";
-import { Menu as WcMenu, Page as WcPage } from "@zeturn/watercolor-react";
+import { Menu as WcMenu } from "@zeturn/watercolor-react";
 import MoreHorizontal from "@zeturn/watercolor-icons-lucide-react/MoreHorizontal";
 import { IconButton } from "./Button";
-
-interface PageProps {
-  title: ReactNode;
-  description?: ReactNode;
-  /** Buttons at the right of the title. */
-  actions?: ReactNode;
-  size?: "sm" | "md" | "lg" | "xl" | "full";
-  children?: ReactNode;
-}
-
-/** Every ordinary page: title, short text, actions, content. */
-export function Page({ title, description, actions, size = "lg", children }: PageProps) {
-  return (
-    <WcPage size={size} gutter="md" className="ws-page">
-      <header className="ws-page-head">
-        <div className="ws-page-heading">
-          <h1>{title}</h1>
-          {description && <p>{description}</p>}
-        </div>
-        {actions && <div className="ws-page-actions">{actions}</div>}
-      </header>
-      {children}
-    </WcPage>
-  );
-}
 
 export type MenuItem = {
   key: string;

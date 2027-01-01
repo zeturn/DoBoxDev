@@ -8,6 +8,8 @@ DoBoxDev 是一个 Docker 沙盒管理工具，使用 Go Fiber + React 构建。
 
 Kubernetes 控制服务从 `backend/cmd/dobox-workspaces` 启动，界面位于 `workspaces-web`。`Dockerfile.workspaces` 提供 `controller` 和 `sandbox` 两个镜像目标。BeanCS 的命名空间、权限、网络隔离、配额和工作负载定义位于 `deploy/beancs`。
 
+工作区列表页的外壳来自 `@zeturn/watercolor-workspace`，源码在 BasaltOffice 的 `web/packages/workspace`，打包文件在 `workspaces-web/packages`。`WORKSPACES_APPS` 是“应用”菜单的 JSON 列表，格式和内容与 Office 的 `WORKSPACE_APPS` 相同；不设置就不显示菜单。
+
 `WORKSPACES_OFFICE_ORIGIN` 是 BasaltOffice 的地址。设置后，DOCX、XLSX 和 PPTX 在编辑器标签页中直接打开和编辑，文件内容只在浏览器内传给 Office 页面，不经过 Office 服务器。Office 一侧要在 `EMBED_ORIGINS` 中加入本站地址。不设置时，这些文件只提供下载。`workspaces-web/src/office-embed.js` 和 `.d.ts` 复制自 BasaltOffice 的 `sdk` 目录。
 
 部署时为回调地址 `https://workspaces.hollowdata.com/auth/callback` 注册 BasaltPass 应用。在 `proj-dobox-hollowdata` 中用名为 `dobox-workspaces-oidc` 的 Kubernetes Secret 注入 `WORKSPACES_CLIENT_ID`、`WORKSPACES_CLIENT_SECRET` 和 `WORKSPACES_SESSION_KEY`。会话密钥使用 32 个随机字节的标准 Base64 编码。两个命名空间通过 `beancs-registry-pull` 拉取镜像。先应用 `base.yaml`，再用发布的镜像版本应用 `app.yaml`。
