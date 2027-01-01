@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: http
-          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:0f1d0301c4317b7642665cbf845548a85806b8009d922fd3a13c1da1de221b33
+          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:e687198b6765d3f437738ea421cc7dc8f3cf36b9ca1522686bf4c69fd6389340
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
