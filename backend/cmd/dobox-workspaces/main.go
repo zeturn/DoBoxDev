@@ -82,8 +82,12 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	office := os.Getenv("WORKSPACES_OFFICE_ORIGIN")
+	if office != "" && !workspaces.ValidOrigin(office) {
+		return errors.New("invalid WORKSPACES_OFFICE_ORIGIN")
+	}
 	server := &http.Server{
-		Addr: ":" + setting("PORT", "8080"), Handler: workspaces.HandlerWithDoCode(auth, runtime, dist, docode),
+		Addr: ":" + setting("PORT", "8080"), Handler: workspaces.HandlerWithDoCode(auth, runtime, dist, office, docode),
 		ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 20 * time.Second, IdleTimeout: 75 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx },
 	}

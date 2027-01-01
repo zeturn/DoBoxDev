@@ -18,3 +18,6 @@
 .ws-statusbar { flex: none; display: flex; align-items: center; gap: 12px; min-height: 25px; padding: 3px 9px; background: var(--wc-surface-subtle); border-top: 1px solid var(--wc-border-default); color: var(--wc-text-secondary); font-size: 11px; }
 .ws-statusbar > :first-child { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-statusbar > span:not(:first-child) { white-space: nowrap; }
+.ws-office { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.ws-office-frame { flex: 1; min-height: 0; }
+.ws-office-loading { position: absolute; inset: 0; display: flex; background: var(--wc-surface-canvas); }

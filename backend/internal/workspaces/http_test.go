@@ -140,7 +140,7 @@ func TestWorkspaceFileRoutes(t *testing.T) {
 				stream: func() string { return "{\"name\":\"main.go\",\"size\":0}\n" },
 				closed: func() {},
 			}
-			handler := handlerWithFiles(auth, nil, t.TempDir(), nil, fake)
+			handler := handlerWithFiles(auth, nil, t.TempDir(), "", nil, fake)
 			request := func() *http.Request {
 				return httptest.NewRequest(route.method, workspaceFileBase+route.suffix, strings.NewReader(route.body))
 			}
@@ -203,7 +203,7 @@ func TestWorkspaceDownloadHeaders(t *testing.T) {
 	auth, cookie := workspaceFileSession(t)
 	const name = "中文 图.svg"
 	closed := false
-	handler := handlerWithFiles(auth, nil, t.TempDir(), nil, testFileRuntime{
+	handler := handlerWithFiles(auth, nil, t.TempDir(), "", nil, testFileRuntime{
 		stream: func() string { return "{\"name\":\"中文 图.svg\",\"size\":5,\"dir\":false}\n<svg>" },
 		closed: func() { closed = true },
 	})
@@ -233,7 +233,7 @@ func TestWorkspaceDownloadHeaders(t *testing.T) {
 
 func TestWorkspaceFileErrors(t *testing.T) {
 	auth, cookie := workspaceFileSession(t)
-	handler := handlerWithFiles(auth, nil, t.TempDir(), nil, testFileRuntime{
+	handler := handlerWithFiles(auth, nil, t.TempDir(), "", nil, testFileRuntime{
 		command: func([]string) json.RawMessage { return json.RawMessage(`{"error":"Unknown file operation."}`) },
 		upload: func(string, string, int64, io.Reader) fileops.Result {
 			return fileops.Result{Error: "Unknown file operation."}
@@ -276,7 +276,7 @@ func TestWorkspaceTransferSlotsAreIndependent(t *testing.T) {
 	enteredDownload := make(chan struct{}, 5)
 	release := make(chan struct{})
 	defer close(release)
-	handler := handlerWithFiles(auth, nil, t.TempDir(), nil, testFileRuntime{
+	handler := handlerWithFiles(auth, nil, t.TempDir(), "", nil, testFileRuntime{
 		upload: func(string, string, int64, io.Reader) fileops.Result {
 			enteredUpload <- struct{}{}
 			<-release
@@ -317,6 +317,32 @@ func TestWorkspaceTransferSlotsAreIndependent(t *testing.T) {
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s accepted a fifth parallel transfer", entry.method)
+		}
+	}
+}
+
+func TestOfficeOrigin(t *testing.T) {
+	auth, cookie := workspaceFileSession(t)
+	for _, tc := range []struct{ office, frames, account string }{
+		{"", "frame-src 'none';", `"authenticated":true`},
+		{"https://office.test", "frame-src https://office.test;", `"office":"https://office.test"`},
+	} {
+		handler := handlerWithFiles(auth, nil, t.TempDir(), tc.office, nil, testFileRuntime{})
+		reply := serveFileRequest(handler, httptest.NewRequest("GET", "/api/account", nil), cookie, auth.origin)
+		if policy := reply.Header().Get("Content-Security-Policy"); !strings.Contains(policy, tc.frames) {
+			t.Errorf("office %q: policy %q", tc.office, policy)
+		}
+		if body := reply.Body.String(); !strings.Contains(body, tc.account) || tc.office == "" && strings.Contains(body, "office") {
+			t.Errorf("office %q: account %s", tc.office, body)
+		}
+	}
+	for value, want := range map[string]bool{
+		"https://office.test": true, "https://office.test:8443": true, "": false, "http://office.test": false,
+		"https://office.test/": false, "https://office.test/x": false, "https://a@office.test": false,
+		"https://office.test;script-src": false, "https://*.test": false, "https://office.test https://b.test": false,
+	} {
+		if ValidOrigin(value) != want {
+			t.Errorf("ValidOrigin(%q) = %v", value, !want)
 		}
 	}
 }

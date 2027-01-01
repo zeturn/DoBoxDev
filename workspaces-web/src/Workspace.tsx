@@ -21,7 +21,7 @@ type MobilePanel = 'files' | 'editor' | 'terminal' | 'ai'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel').then(module => ({ default: module.TerminalPanel })))
 
-export function Workspace({ id, leave, dirtyChanged, account }: { id: string; leave: () => void; dirtyChanged: (value: boolean) => void; account: AccountActions }) {
+export function Workspace({ id, office, leave, dirtyChanged, account }: { id: string; office?: string; leave: () => void; dirtyChanged: (value: boolean) => void; account: AccountActions }) {
   const [mobile, setMobile] = useState<MobilePanel>('files')
   const [activity, setActivity] = useState<Activity>('files')
   const [palette, setPalette] = useState<PaletteKind>()
@@ -53,7 +53,7 @@ export function Workspace({ id, leave, dirtyChanged, account }: { id: string; le
   const theme = useTheme()
   const report = useCallback((message: string) => setError(message), [])
   const changed = useCallback(() => setRevision(value => value + 1), [])
-  const docs = useDocuments(id, report, changed)
+  const docs = useDocuments(id, report, changed, office)
   const running = project?.state === 'running'
   const { git, gitError } = useGit(id, running, revision)
   const gitPaths = useMemo(() => new Map(git?.files?.map(file => [file.path, file.status])), [git])
@@ -282,7 +282,7 @@ export function Workspace({ id, leave, dirtyChanged, account }: { id: string; le
       <ResizeHandle label="Resize sidebar" pane={sidebar} axis="x" direction={1} />
       <div className="ws-center">
         <div className="ws-editor-slot" hidden={Boolean(diff)}>
-          <EditorArea id={id} docs={docs} branch={git?.branch} wrap={wrap} toggleWrap={toggleWrap} create={newFile} visible={!diff} />
+          <EditorArea id={id} office={office} docs={docs} branch={git?.branch} wrap={wrap} toggleWrap={toggleWrap} create={newFile} visible={!diff} />
         </div>
         {diff && <SourceDiff id={id} file={diff} revision={revision} close={() => setDiff(undefined)} open={() => openFile(diff)} />}
         {terminal && <ResizeHandle label="Resize terminal" pane={terminalHeight} axis="y" direction={-1} />}

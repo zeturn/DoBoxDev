@@ -3,7 +3,7 @@ import test from 'node:test'
 import { ancestors, isHiddenPath, isWithin, joinPath, movedPath, parseOSC7, relativeWorkspaceDir, validName } from '../src/paths.ts'
 import { invalidateListings, moveExpansion, removeExpansion, visibleRows } from '../src/tree.ts'
 import { countChanges, formatDuration, relativeTime, splitDiff, stepsSummary, taskParts, type TaskEvent } from '../src/taskView.ts'
-import { deleteTabs, nextActive, renameTabs, type DocumentTab } from '../src/documents.ts'
+import { changedSince, deleteTabs, isDirty, nextActive, renameTabs, type DocumentTab } from '../src/documents.ts'
 
 test('workspace paths preserve segment boundaries and reject invalid names', () => {
   assert.equal(joinPath('.', 'README.md'), 'README.md')
@@ -49,6 +49,18 @@ test('deleting tabs retains edits made after confirmation and selects an adjacen
   assert.deepEqual(remaining.map(tab => [tab.id, tab.missing, tab.text]), [[3, true, 'new draft'], [4, undefined, 'saved']])
   assert.equal(nextActive(remaining, original, 1), 3)
   assert.equal(nextActive(remaining, original, 4), 4)
+})
+
+test('an Office tab is unsaved while its frame has edits and survives deletion with newer ones', () => {
+  const tab: DocumentTab = { ...document(1, 'src/report.docx', ''), saved: '', kind: 'office', bytes: new Uint8Array([1]) }
+  assert.equal(isDirty(tab), false)
+  const edited = { ...tab, edited: true }
+  assert.equal(isDirty(edited), true)
+  assert.equal(isDirty({ ...tab, missing: true }), true)
+  assert.equal(changedSince(edited, tab), true)
+  assert.equal(changedSince({ ...tab, edited: false }, tab), false)
+  assert.deepEqual(deleteTabs([edited], 'src', new Map([[1, tab]])).map(item => item.missing), [true])
+  assert.deepEqual(deleteTabs([edited], 'src', new Map([[1, edited]])), [])
 })
 
 test('OSC 7 reads encoded and shell paths and reveals only workspace directories', () => {

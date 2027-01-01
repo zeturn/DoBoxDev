@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, APIError, endpoint, filePath } from './api'
-import { deleteTabs, isDirty, nextActive, renameTabs, type DocumentTab, type FileConflict } from './documents'
-import { isImage } from './fileKinds'
+import { api, APIError, endpoint, filePath, OFFICE_LIMIT, readBytes, storeBytes } from './api'
+import { changedSince, deleteTabs, isDirty, nextActive, renameTabs, type DocumentTab, type FileConflict } from './documents'
+import { isImage, isOffice } from './fileKinds'
 import { isHiddenPath, isWithin } from './paths'
 import { useConfirm } from './ui'
 
 const TEXT_LIMIT = 512 * 1024
 
-export function useDocuments(id: string, report: (message: string) => void, changed: () => void) {
+export function useDocuments(id: string, report: (message: string) => void, changed: () => void, office?: string) {
   const [tabs, setTabs] = useState<DocumentTab[]>([])
   const [active, select] = useState<number>()
   const [saving, setSaving] = useState<ReadonlySet<number>>(() => new Set())
@@ -18,6 +18,7 @@ export function useDocuments(id: string, report: (message: string) => void, chan
   const alive = useRef(true)
   const writes = useRef(new Set<number>())
   const structure = useRef(false)
+  const frames = useRef(new Map<number, () => Promise<void>>())
   const confirm = useConfirm()
 
   useEffect(() => {
@@ -39,6 +40,12 @@ export function useDocuments(id: string, report: (message: string) => void, chan
 
   async function read(path: string, size?: number): Promise<Partial<DocumentTab>> {
     if (isImage(path)) return { kind: 'image' }
+    if (office && isOffice(path)) {
+      const bytes = size !== undefined && size > OFFICE_LIMIT ? undefined : await readBytes(id, path)
+      if (!bytes) return { kind: 'download', message: 'Office opens files up to 32 MB.' }
+      if (!bytes.length) return { kind: 'download', message: 'This file is empty.' }
+      return { kind: 'office', bytes, edited: false }
+    }
     if (size !== undefined && size > TEXT_LIMIT) return { kind: 'download', message: 'Files over 512 KB are available to download.' }
     try {
       const result = await api<{ content: string }>(filePath(id, path))
@@ -88,6 +95,56 @@ export function useDocuments(id: string, report: (message: string) => void, chan
     if (latestTab?.version === tab.version && latestTab.text !== text) patch(tab.id, { text })
   }
 
+  function edited(tabID: number, value: boolean) {
+    const tab = current.current.find(item => item.id === tabID)
+    if (tab?.kind === 'office' && Boolean(tab.edited) !== value) patch(tabID, { edited: value })
+  }
+
+  function attach(tabID: number, save?: () => Promise<void>) {
+    if (save) frames.current.set(tabID, save)
+    else frames.current.delete(tabID)
+  }
+
+  function blocked(tab: DocumentTab) {
+    if (writes.current.has(tab.id) || structure.current) return 'Wait for the current file operation to finish.'
+    if (tab.conflict) return 'Resolve the file conflict before saving.'
+    if (reloading.current.has(tab.id)) return 'Wait for the latest file changes to load.'
+  }
+
+  /** Writes what Office sends. It throws when nothing was stored, so Office keeps the edits. */
+  async function store(tabID: number, bytes: Uint8Array) {
+    const tab = current.current.find(item => item.id === tabID)
+    if (!tab || !alive.current) throw new Error('This file is closed.')
+    const reason = blocked(tab)
+    if (reason) throw new Error(reason)
+    writes.current.add(tabID)
+    setSaving(new Set(writes.current))
+    latest.current.delete(tabID)
+    try {
+      await storeBytes(id, tab.path, bytes, !tab.missing)
+      patch(tabID, { bytes, edited: false, missing: false, overwrite: false })
+      if (alive.current) changed()
+    } finally {
+      writes.current.delete(tabID)
+      if (alive.current) setSaving(new Set(writes.current))
+    }
+  }
+
+  async function saveOffice(tab: DocumentTab) {
+    const reason = blocked(tab)
+    if (reason) { if (isDirty(tab)) report(reason); return false }
+    try {
+      await frames.current.get(tab.id)?.()
+      const next = current.current.find(item => item.id === tab.id)
+      if (next?.bytes && !next.edited && isDirty(next)) await store(tab.id, next.bytes)
+    } catch (error) {
+      if (alive.current) report((error as Error).message)
+      return false
+    }
+    const next = current.current.find(item => item.id === tab.id)
+    return next !== undefined && !isDirty(next) && !next.conflict
+  }
+
   async function close(id: number) {
     const original = current.current.find(item => item.id === id)
     if (!original || writes.current.has(id)) return
@@ -95,7 +152,7 @@ export function useDocuments(id: string, report: (message: string) => void, chan
       title: 'Discard unsaved changes?', message: 'Close “' + original.path + '” and discard your edits?', confirmText: 'Discard', variant: 'danger',
     })) return
     const tab = current.current.find(item => item.id === id)
-    if (!tab || tab.text !== original.text || writes.current.has(id)) return
+    if (!tab || changedSince(tab, original) || writes.current.has(id)) return
     latest.current.delete(id)
     reloading.current.delete(id)
     commit(current.current.filter(item => item.id !== id))
@@ -103,10 +160,10 @@ export function useDocuments(id: string, report: (message: string) => void, chan
 
   async function save(tabID: number | undefined = active) {
     const tab = current.current.find(item => item.id === tabID)
+    if (tab?.kind === 'office') return saveOffice(tab)
     if (!tab || !isDirty(tab)) return true
-    if (writes.current.has(tab.id) || structure.current) return false
-    if (tab.conflict) { report('Resolve the file conflict before saving.'); return false }
-    if (reloading.current.has(tab.id)) { report('Wait for the latest file changes to load.'); return false }
+    const reason = blocked(tab)
+    if (reason) { report(reason); return false }
     writes.current.add(tab.id)
     setSaving(new Set(writes.current))
     latest.current.delete(tab.id)
@@ -148,7 +205,7 @@ export function useDocuments(id: string, report: (message: string) => void, chan
       if (latest.current.get(tabID) !== sequence) return
       const tab = current.current.find(item => item.id === tabID)
       if (!tab) return
-      if (tab.text !== original.text || writes.current.has(tabID)) { patch(tabID, { conflict: change }); return }
+      if (changedSince(tab, original) || writes.current.has(tabID)) { patch(tabID, { conflict: change }); return }
       if (result) patch(tabID, { ...result, version: sequence, missing: false, overwrite: false, conflict: undefined, message: result.message })
       else {
         latest.current.delete(tabID)
@@ -236,7 +293,7 @@ export function useDocuments(id: string, report: (message: string) => void, chan
     commit([])
   }
 
-  return { tabs, active, select, saving, dirty: tabs.some(isDirty), open, retry, edit, close, save, saveAll, reload, keep, externalChanges, move, remove, clear }
+  return { tabs, active, select, saving, dirty: tabs.some(isDirty), open, retry, edit, edited, attach, store, close, save, saveAll, reload, keep, externalChanges, move, remove, clear }
 }
 
 export type Documents = ReturnType<typeof useDocuments>

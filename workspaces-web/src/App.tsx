@@ -91,7 +91,7 @@ export function App() {
           <LinkButton primary href={login}>Continue with BasaltPass <ArrowRight size={16} /></LinkButton>
         </div>
       </main> : selected
-        ? <Workspace key={selected} id={selected} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
+        ? <Workspace key={selected} id={selected} office={account.office} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
         : <WorkspaceList open={id => void navigate(id)} />}
   </div>
 }
