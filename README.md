@@ -8,6 +8,8 @@ DoBoxDev 是一个 Docker 沙盒管理工具，使用 Go Fiber + React 构建。
 
 Kubernetes 控制服务从 `backend/cmd/dobox-workspaces` 启动，界面位于 `workspaces-web`。`Dockerfile.workspaces` 提供 `controller` 和 `sandbox` 两个镜像目标。BeanCS 的命名空间、权限、网络隔离、配额和工作负载定义位于 `deploy/beancs`。
 
+`WORKSPACES_OFFICE_ORIGIN` 是 BasaltOffice 的地址。设置后，DOCX、XLSX 和 PPTX 在编辑器标签页中直接打开和编辑，文件内容只在浏览器内传给 Office 页面，不经过 Office 服务器。Office 一侧要在 `EMBED_ORIGINS` 中加入本站地址。不设置时，这些文件只提供下载。`workspaces-web/src/office-embed.js` 和 `.d.ts` 复制自 BasaltOffice 的 `sdk` 目录。
+
 部署时为回调地址 `https://workspaces.hollowdata.com/auth/callback` 注册 BasaltPass 应用。在 `proj-dobox-hollowdata` 中用名为 `dobox-workspaces-oidc` 的 Kubernetes Secret 注入 `WORKSPACES_CLIENT_ID`、`WORKSPACES_CLIENT_SECRET` 和 `WORKSPACES_SESSION_KEY`。会话密钥使用 32 个随机字节的标准 Base64 编码。两个命名空间通过 `beancs-registry-pull` 拉取镜像。先应用 `base.yaml`，再用发布的镜像版本应用 `app.yaml`。
 
 工作区 Pod 使用独立用户命名空间和默认拒绝出网策略。基础工具预置在执行镜像中。停止操作保留数据卷，删除工作区会删除数据卷。BeanCS 当前的 `local-path` 卷与存储所在节点绑定。

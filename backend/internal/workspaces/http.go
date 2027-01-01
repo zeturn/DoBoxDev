@@ -29,20 +29,22 @@ type server struct {
 	uploads     chan struct{}
 	downloads   chan struct{}
 	docode      *DoCode
+	office      string
 }
 
 type accountHandler func(http.ResponseWriter, *http.Request, Account, string)
 
 func Handler(auth *Auth, runtime *Runtime, dist string) http.Handler {
-	return HandlerWithDoCode(auth, runtime, dist, nil)
+	return HandlerWithDoCode(auth, runtime, dist, "", nil)
 }
 
-func HandlerWithDoCode(auth *Auth, runtime *Runtime, dist string, docode *DoCode) http.Handler {
-	return handlerWithFiles(auth, runtime, dist, docode, runtime)
+// office is the origin that edits Office files in a frame, or empty.
+func HandlerWithDoCode(auth *Auth, runtime *Runtime, dist, office string, docode *DoCode) http.Handler {
+	return handlerWithFiles(auth, runtime, dist, office, docode, runtime)
 }
 
-func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, docode *DoCode, files workspaceFileRuntime) http.Handler {
-	s := &server{docode: docode, auth: auth, runtime: runtime, files: files, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24),
+func handlerWithFiles(auth *Auth, runtime *Runtime, dist, office string, docode *DoCode, files workspaceFileRuntime) http.Handler {
+	s := &server{docode: docode, office: office, auth: auth, runtime: runtime, files: files, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24),
 		uploads: make(chan struct{}, 4), downloads: make(chan struct{}, 4)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
@@ -76,12 +78,16 @@ func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, docode *DoCode,
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(dist, "favicon.svg"))
 	})
+	frames := "'none'"
+	if office != "" {
+		frames = office
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; connect-src 'self' "+strings.Replace(auth.origin, "https://", "wss://", 1))
+		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; frame-src "+frames+"; object-src 'none'; connect-src 'self' "+strings.Replace(auth.origin, "https://", "wss://", 1))
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
@@ -108,7 +114,11 @@ func (s *server) protected(handler accountHandler) http.HandlerFunc {
 
 func (s *server) account(w http.ResponseWriter, r *http.Request) {
 	if account, ok := s.auth.Account(r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "name": account.Name})
+		reply := map[string]any{"authenticated": true, "name": account.Name}
+		if s.office != "" {
+			reply["office"] = s.office
+		}
+		writeJSON(w, http.StatusOK, reply)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"authenticated": false})

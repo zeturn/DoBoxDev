@@ -85,9 +85,14 @@ type Account struct {
 	Expires   time.Time `json:"expires"`
 }
 
+// ValidOrigin accepts an HTTPS origin without a path. It goes into a response header.
+func ValidOrigin(value string) bool {
+	parsed, err := url.Parse(value)
+	return err == nil && parsed.Host != "" && value == "https://"+parsed.Host && !strings.ContainsAny(parsed.Host, ";,*'")
+}
+
 func NewAuth(ctx context.Context, cfg AuthConfig) (*Auth, error) {
-	publicURL, err := url.Parse(cfg.Origin)
-	if err != nil || publicURL.Scheme != "https" || publicURL.Host == "" || publicURL.User != nil || publicURL.Path != "" || publicURL.RawQuery != "" || publicURL.Fragment != "" {
+	if !ValidOrigin(cfg.Origin) {
 		return nil, errors.New("WORKSPACES_ORIGIN must be an HTTPS origin without a path")
 	}
 	issuerURL, err := url.Parse(cfg.Issuer)

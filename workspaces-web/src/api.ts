@@ -1,6 +1,8 @@
 export interface Account {
   authenticated: boolean
   name?: string
+  /** Where Office runs, when this server has one. */
+  office?: string
 }
 
 export interface Project {
@@ -34,7 +36,7 @@ export async function responseError(response: Response) {
   return new APIError(response.status, body?.error || messages[response.status] || 'The workspace service could not complete the request.')
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function request(path: string, init?: RequestInit) {
   let response: Response
   try {
     response = await fetch('/api' + path, init)
@@ -47,6 +49,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     if (response.status === 401 && !init?.signal?.aborted) window.dispatchEvent(new CustomEvent('workspaces:sign-in', { detail: error.message }))
     throw error
   }
+  return response
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await request(path, init)
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
@@ -65,4 +72,20 @@ export function filePath(id: string, path: string, list = false) {
 
 export function downloadURL(id: string, path: string) {
   return '/api' + endpoint(id, '/download', { path })
+}
+
+export const OFFICE_LIMIT = 32 * 1024 * 1024
+
+/** The file's bytes, or nothing when it is too large to store again. */
+export async function readBytes(id: string, path: string) {
+  const response = await request(endpoint(id, '/download', { path }))
+  if (Number(response.headers.get('Content-Length')) > OFFICE_LIMIT) {
+    await response.body?.cancel()
+    return undefined
+  }
+  return new Uint8Array(await response.arrayBuffer())
+}
+
+export function storeBytes(id: string, path: string, bytes: Uint8Array, replace: boolean) {
+  return api(endpoint(id, '/upload', replace ? { path, replace: '1' } : { path }), { method: 'PUT', body: new Uint8Array(bytes) })
 }

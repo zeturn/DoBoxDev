@@ -45,6 +45,8 @@ spec:
               value: https://workspaces.hollowdata.com
             - name: WORKSPACES_ISSUER
               value: https://auth.hollowdata.com/api/v1
+            - name: WORKSPACES_OFFICE_ORIGIN
+              value: https://office.hollowdata.com
             - name: WORKSPACES_OIDC_BACKEND
               value: http://basaltpass-backend.basaltpass.svc.cluster.local:8101
             - name: WORKSPACES_SANDBOX_NAMESPACE

@@ -7,13 +7,15 @@ import { fileIcon } from './fileKinds'
 import { languageName } from './languages'
 import { basename } from './paths'
 import type { Documents } from './useDocuments'
+import { OfficeEditor } from './OfficeEditor'
 import { Alert, AsyncPanel, Button, EmptyState, ErrorMessage, IconButton, LinkButton, Loading, useTheme } from './ui'
 import './editor.css'
 
 const CodeEditor = lazy(() => import('./CodeEditor'))
 
-export function EditorArea({ id, docs, branch, wrap, toggleWrap, create, visible = true }: {
+export function EditorArea({ id, office, docs, branch, wrap, toggleWrap, create, visible = true }: {
   id: string
+  office?: string
   docs: Documents
   branch?: string
   wrap: boolean
@@ -64,7 +66,7 @@ export function EditorArea({ id, docs, branch, wrap, toggleWrap, create, visible
       {item.conflict && <Alert severity="warning"><div className="ws-conflict">
         <span>{item.conflict.deleted ? 'This file was deleted on disk.' : 'This file changed on disk.'}</span>
         <Button tone="ghost" onClick={() => void docs.reload(item.id, item.conflict!, true)}>Reload</Button>
-        {item.kind === 'text' && <Button tone="ghost" onClick={() => docs.keep(item)}>Keep mine</Button>}
+        {(item.kind === 'text' || item.kind === 'office') && <Button tone="ghost" onClick={() => docs.keep(item)}>Keep mine</Button>}
       </div></Alert>}
       {item.kind === 'loading' && <Loading block label="Opening file…" />}
       {item.kind === 'error' && <EmptyState title="Could not open file" description={<ErrorMessage error={item.message ?? ''} />}
@@ -72,6 +74,7 @@ export function EditorArea({ id, docs, branch, wrap, toggleWrap, create, visible
       {item.kind === 'download' && <EmptyState title="Preview unavailable" description={item.message}
         action={<LinkButton download href={downloadURL(id, item.path)}>Download</LinkButton>} />}
       {item.kind === 'image' && <ImagePreview key={item.path + ":" + item.version} id={id} tab={item} />}
+      {item.kind === 'office' && office && <OfficeEditor key={item.version} id={id} origin={office} tab={item} docs={docs} />}
       {item.kind === 'text' && <AsyncPanel label="Editor">
         <CodeEditor key={item.version} path={item.path} initial={item.text} visible={visible && item.id === docs.active} dark={theme.dark}
           wrap={wrap} jump={item.jump} find={find?.id === item.id ? find.count : undefined} onChange={text => docs.edit(item, text)}
@@ -83,8 +86,9 @@ export function EditorArea({ id, docs, branch, wrap, toggleWrap, create, visible
       {tab?.kind === 'text' && <>
         <span>Ln {position?.line ?? 1}, Col {position?.column ?? 1}</span>
         <span>{languageName(tab.path)}</span>
-        <span role="status">{docs.saving.has(tab.id) ? 'Saving…' : isDirty(tab) ? 'Unsaved' : 'Saved'}</span>
       </>}
+      {(tab?.kind === 'text' || tab?.kind === 'office') &&
+        <span role="status">{docs.saving.has(tab.id) ? 'Saving…' : isDirty(tab) ? 'Unsaved' : 'Saved'}</span>}
     </footer>
   </section>
 }
