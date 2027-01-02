@@ -20,11 +20,11 @@ type accessToken struct {
 
 var errConnect = errors.New("APICred authorization is required")
 
-func (a *Auth) exchange(ctx context.Context, subject, resource string) (accessToken, error) {
+func (a *Auth) exchange(ctx context.Context, subject, scope, resource string) (accessToken, error) {
 	form := url.Values{
 		"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
 		"subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
-		"subject_token":      {subject}, "scope": {"llm"}, "resource": {resource},
+		"subject_token":      {subject}, "scope": {scope}, "resource": {resource},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.oauth.Endpoint.TokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -49,7 +49,7 @@ func (a *Auth) exchange(ctx context.Context, subject, resource string) (accessTo
 		if body.Description == "user_not_authorized_for_target_app" {
 			return accessToken{}, errConnect
 		}
-		return accessToken{}, errors.New("model token exchange failed")
+		return accessToken{}, errors.New("token exchange failed")
 	}
 	return accessToken{body.Token, time.Now().Add(time.Duration(min(600, body.Expires)) * time.Second)}, nil
 }
@@ -89,7 +89,7 @@ func (d *DoCode) models(ctx context.Context, account Account, owner string) mode
 	if hit && cached.session == account.SessionID {
 		return cached.state
 	}
-	token, err := d.auth.exchange(ctx, subject.value, d.config.ModelResource)
+	token, err := d.auth.exchange(ctx, subject.value, "llm", d.config.ModelResource)
 	state.State = "unavailable"
 	switch {
 	case errors.Is(err, errConnect):
@@ -106,6 +106,21 @@ func (d *DoCode) models(ctx context.Context, account Account, owner string) mode
 		d.mu.Lock()
 		d.modelsByOwner[owner] = cachedModels{account.SessionID, time.Now().Add(20 * time.Second), state}
 		d.mu.Unlock()
+	}
+	return state
+}
+
+func (d *DoCode) agentModels(ctx context.Context, source tokenSource) modelState {
+	state := modelState{State: "unavailable", Models: []modelChoice{}}
+	subject := source.token(ctx, 0)
+	if subject.value == "" {
+		return state
+	}
+	token, err := d.auth.exchange(ctx, subject.value, "llm", d.config.ModelResource)
+	if err == nil {
+		if models, err := d.listModels(ctx, token.value); err == nil && len(models) != 0 {
+			state.State, state.Models = "ready", models
+		}
 	}
 	return state
 }
@@ -218,13 +233,13 @@ func (d *DoCode) proxyModel(w http.ResponseWriter, r *http.Request, task *active
 func (t *activeTask) modelToken(ctx context.Context, d *DoCode) (string, error) {
 	t.tokenMu.Lock()
 	defer t.tokenMu.Unlock()
-	subject := d.auth.sessionToken(ctx, t.session, time.Minute)
+	subject := t.source.token(ctx, time.Minute)
 	if subject.value == "" {
 		return "", errors.New("sign-in expired")
 	}
 	if t.token.expires.Before(time.Now().Add(time.Minute)) {
 		var err error
-		t.token, err = d.auth.exchange(ctx, subject.value, d.config.ModelResource)
+		t.token, err = d.auth.exchange(ctx, subject.value, "llm", d.config.ModelResource)
 		if err != nil {
 			return "", err
 		}

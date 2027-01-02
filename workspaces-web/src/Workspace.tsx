@@ -6,6 +6,7 @@ import { DoCodePanel, type ModelState, type Task } from './DoCodePanel'
 import { activities, SearchPanel, SourceDiff, SourcePanel, type Activity } from './Activities'
 import { Palette, type Command, type PaletteKind } from './Palette'
 import { EditorArea } from './EditorArea'
+import { isDirty } from './documents'
 import { FileTree, type TreeRequest } from './FileTree'
 import { useGit } from './git'
 import { readPreference, useUnsavedChanges, writePreference } from './session'
@@ -21,7 +22,7 @@ type MobilePanel = 'files' | 'editor' | 'terminal' | 'ai'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel').then(module => ({ default: module.TerminalPanel })))
 
-export function Workspace({ id, office, leave, dirtyChanged, account }: { id: string; office?: string; leave: () => void; dirtyChanged: (value: boolean) => void; account: AccountActions }) {
+export function Workspace({ id, office, objectary, leave, dirtyChanged, account }: { id: string; office?: string; objectary?: boolean; leave: () => void; dirtyChanged: (value: boolean) => void; account: AccountActions }) {
   const [mobile, setMobile] = useState<MobilePanel>('files')
   const [activity, setActivity] = useState<Activity>('files')
   const [palette, setPalette] = useState<PaletteKind>()
@@ -273,7 +274,15 @@ export function Workspace({ id, office, leave, dirtyChanged, account }: { id: st
       </nav>
       <aside className="ws-sidebar" aria-label={activities.find(item => item.key === activity)?.label}>
         <div className="ws-sidebar-view" hidden={activity !== 'files'}><FileTree id={id} revision={revision} activePath={active?.path} git={gitPaths} create={create} reveal={reveal}
-          openFile={openFile} moveFiles={docs.move} removeFiles={docs.remove}
+          openFile={openFile} moveFiles={docs.move} removeFiles={docs.remove} objectary={objectary}
+          hasUnsavedFile={path => docs.tabs.some(tab => tab.path === path && (isDirty(tab) || docs.saving.has(tab.id)))}
+          onFolderChange={(directory, deleted, files) => {
+            changed()
+            if (files) docs.externalChanges(files)
+            if (deleted) {
+              docs.externalChanges(docs.tabs.filter(tab => tab.path.startsWith(directory + '/')).map(tab => ({ path: tab.path, status: 'D' })))
+            }
+          }}
           changed={changed} report={report} openTerminal={addTerminal}
           uploaded={path => docs.externalChanges([{ path, status: "M" }])} /></div>
         <div className="ws-sidebar-view" hidden={activity !== 'search'}><SearchPanel id={id} visible={activity === 'search'} open={(file, line) => openFile(file, undefined, line)} /></div>
@@ -297,7 +306,8 @@ export function Workspace({ id, office, leave, dirtyChanged, account }: { id: st
       {models && canAI && <div className="ws-ai-slot" hidden={!showAI}>
         <DoCodePanel id={id} visible={showAI} models={models} checkModels={() => setModelCheck(value => value + 1)}
           close={() => { setAI(false); setMobile('editor') }} dirty={docs.dirty} saving={docs.saving.size > 0} save={docs.saveAll}
-          openFile={openFile} onRunning={setTaskActive} onFinished={taskFinished} />
+          openFile={openFile} onRunning={setTaskActive} onFinished={taskFinished}
+          onFolderSync={files => { changed(); docs.externalChanges(files) }} />
       </div>}
     </div><nav className="ws-mobile-nav" aria-label="Workspace panels">
       <Button tone="ghost" icon={FolderTree} aria-pressed={mobile === 'files'} onClick={() => selectMobile('files')}>Files</Button>

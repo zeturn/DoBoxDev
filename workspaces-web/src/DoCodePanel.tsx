@@ -15,6 +15,8 @@ export interface ModelState {
 }
 
 export interface Task {
+  folders_notice?: string
+  folders_changed_files?: { path: string; status: string }[]
   id: string
   chat_id: string
   instruction: string
@@ -50,9 +52,10 @@ interface Props {
   openFile: (path: string) => void
   onRunning: (value: boolean) => void
   onFinished: (task: Task) => void
+  onFolderSync: (files: { path: string; status: string }[]) => void
 }
 
-export function DoCodePanel({ id, visible, models, checkModels, close, dirty, saving, save, openFile, onRunning, onFinished }: Props) {
+export function DoCodePanel({ id, visible, models, checkModels, close, dirty, saving, save, openFile, onRunning, onFinished, onFolderSync }: Props) {
   const base = workspacePath(id, '/tasks')
   const [tasks, setTasks] = useState<Task[]>([])
   const [details, setDetails] = useState<Record<string, Detail>>({})
@@ -66,6 +69,7 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   const [historyVersion, retryHistory] = useState(0)
   const [now, setNow] = useState(Date.now)
   const [error, setError] = useState('')
+  const [foldersNotice, setFoldersNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [needsSave, setNeedsSave] = useState(false)
   const action = useRef<AbortController | undefined>(undefined)
@@ -74,8 +78,8 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
   const atEnd = useRef(true)
   const failed = useRef(new Set<string>())
   const started = useRef(false)
-  const callbacks = useRef({ onRunning, onFinished })
-  callbacks.current = { onRunning, onFinished }
+  const callbacks = useRef({ onRunning, onFinished, onFolderSync })
+  callbacks.current = { onRunning, onFinished, onFolderSync }
   const active = tasks.find(taskRunning)
   const activeID = active?.id
   const turns = chat ? tasks.filter(task => task.chat_id === chat).reverse() : []
@@ -228,6 +232,7 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
     action.current = request
     setBusy(true)
     setError('')
+    setFoldersNotice('')
     try {
       if (saveFirst && !await save()) {
         if (!request.signal.aborted) setError('Save your changes before starting the AI task.')
@@ -243,6 +248,8 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
         body: JSON.stringify({ id: requestID.current.value, instruction: text, model: chosenModel, ...(chat ? { chat_id: chat } : {}) }),
       })
       if (request.signal.aborted) return
+      setFoldersNotice(task.folders_notice ?? '')
+      if (task.folders_changed_files?.length) callbacks.current.onFolderSync(task.folders_changed_files)
       accept({ task, events: [] })
       atEnd.current = true
       setChat(task.chat_id)
@@ -292,6 +299,7 @@ export function DoCodePanel({ id, visible, models, checkModels, close, dirty, sa
       const box = event.currentTarget
       atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 60
     }}>
+      {foldersNotice && <ErrorMessage error={foldersNotice} clear={() => setFoldersNotice('')} />}
       {error && <><ErrorMessage error={error} clear={() => setError('')} />
         <Button tone="ghost" onClick={() => { setError(''); failed.current.clear(); retryHistory(value => value + 1) }}>Refresh chats</Button></>}
       {chat === undefined && chats.length > 0 && <ChatList chats={chats} open={openChat} />}

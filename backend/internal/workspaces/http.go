@@ -16,12 +16,25 @@ import (
 	"docode/internal/workspaces/fileops"
 
 	"github.com/gorilla/websocket"
+	core "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/tools/remotecommand"
 )
+
+type workspaceRuntime interface {
+	taskSandbox
+	List(context.Context, string) ([]Project, error)
+	Get(context.Context, string, string) (Project, error)
+	Create(context.Context, string, string, string) (Project, error)
+	Open(context.Context, string, string) (Project, error)
+	Stop(context.Context, string, string, bool) error
+	File(context.Context, string, string, string, string, io.Reader) (fileops.Result, error)
+	executor(*core.Pod, []string, bool, bool) (remotecommand.Executor, error)
+}
 
 type server struct {
 	auth        *Auth
-	runtime     *Runtime
+	runtime     workspaceRuntime
 	files       workspaceFileRuntime
 	terminalMu  sync.Mutex
 	terminals   map[string]int
@@ -29,6 +42,7 @@ type server struct {
 	uploads     chan struct{}
 	downloads   chan struct{}
 	docode      *DoCode
+	folders     *Objectary
 	products    Products
 }
 
@@ -47,12 +61,22 @@ func Handler(auth *Auth, runtime *Runtime, dist string) http.Handler {
 }
 
 func HandlerWithDoCode(auth *Auth, runtime *Runtime, dist string, products Products, docode *DoCode) http.Handler {
-	return handlerWithFiles(auth, runtime, dist, products, docode, runtime)
+	return HandlerWithObjectary(auth, runtime, dist, products, docode, nil)
 }
 
-func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, products Products, docode *DoCode, files workspaceFileRuntime) http.Handler {
+func HandlerWithObjectary(auth *Auth, runtime *Runtime, dist string, products Products, docode *DoCode, folders *Objectary) http.Handler {
+	if docode != nil {
+		docode.folders = folders
+	}
+	return handlerWithFiles(auth, runtime, dist, products, docode, runtime, folders)
+}
+
+func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, products Products, docode *DoCode, files workspaceFileRuntime, objectary ...*Objectary) http.Handler {
 	s := &server{docode: docode, products: products, auth: auth, runtime: runtime, files: files, terminals: make(map[string]int), fileStreams: make(chan struct{}, 24),
 		uploads: make(chan struct{}, 4), downloads: make(chan struct{}, 4)}
+	if len(objectary) != 0 {
+		s.folders = objectary[0]
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /auth/login", s.auth.Login)
@@ -72,6 +96,8 @@ func handlerWithFiles(auth *Auth, runtime *Runtime, dist string, products Produc
 	s.registerFileRoutes(mux)
 	mux.HandleFunc("GET /api/workspaces/{id}/terminal", s.protected(s.terminal))
 	s.registerDoCode(mux)
+	s.registerObjectary(mux)
+	mux.HandleFunc("/mcp", s.mcp)
 	mux.Handle("GET /assets/", http.FileServer(http.Dir(dist)))
 	serveUI := func(w http.ResponseWriter, r *http.Request) {
 		if id := r.PathValue("id"); id != "" && !projectID.MatchString(id) {
@@ -122,6 +148,9 @@ func (s *server) protected(handler accountHandler) http.HandlerFunc {
 func (s *server) account(w http.ResponseWriter, r *http.Request) {
 	if account, ok := s.auth.Account(r); ok {
 		reply := map[string]any{"authenticated": true, "name": account.Name}
+		if s.folders != nil {
+			reply["objectary"] = true
+		}
 		if s.products.Office != "" {
 			reply["office"] = s.products.Office
 		}
@@ -174,22 +203,32 @@ func (s *server) stop(remove bool) accountHandler {
 		ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 		defer cancel()
 		id := r.PathValue("id")
-		if s.docode != nil {
-			if err := s.docode.sandbox.owned(ctx, owner, id); err != nil {
-				s.reply(w, nil, err, http.StatusNoContent)
-				return
-			}
-			taskCtx, finish := context.WithTimeout(ctx, 6*time.Second)
-			release := s.docode.stopWorkspace(taskCtx, owner, id)
-			finish()
-			defer release()
-		}
-		if err := s.runtime.Stop(ctx, owner, id, remove); err != nil {
+		if err := s.stopProject(ctx, owner, id, remove); err != nil {
 			s.reply(w, nil, err, http.StatusNoContent)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func (s *server) stopProject(ctx context.Context, owner, id string, remove bool) error {
+	if s.docode != nil {
+		if err := s.docode.sandbox.owned(ctx, owner, id); err != nil {
+			return err
+		}
+		taskCtx, finish := context.WithTimeout(ctx, 6*time.Second)
+		release := s.docode.stopWorkspace(taskCtx, owner, id)
+		finish()
+		defer release()
+	}
+	if s.folders != nil {
+		release, err := s.folders.lock(ctx, id)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	return s.runtime.Stop(ctx, owner, id, remove)
 }
 
 func (s *server) file(action string) accountHandler {
@@ -271,9 +310,12 @@ func (s *server) terminal(w http.ResponseWriter, r *http.Request, account Accoun
 }
 
 func (s *server) reply(w http.ResponseWriter, result any, err error, success int) {
+	var failure operationError
 	switch {
 	case err == nil:
 		writeJSON(w, success, result)
+	case errors.As(err, &failure):
+		writeError(w, failure.status, failure.message)
 	case errors.Is(err, errNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, errNotReady), errors.Is(err, errDeleting):
@@ -283,10 +325,10 @@ func (s *server) reply(w http.ResponseWriter, result any, err error, success int
 	case errors.Is(err, errQuota):
 		writeError(w, http.StatusTooManyRequests, err.Error())
 	case apierrors.IsForbidden(err):
-		slog.Warn("workspace operation denied by Kubernetes", "error", err)
+		slog.Warn("workspace operation denied by Kubernetes")
 		writeError(w, http.StatusServiceUnavailable, "Workspace capacity is unavailable. Try again in a moment.")
 	default:
-		slog.Warn("workspace request failed", "error", err)
+		slog.Warn("workspace request failed")
 		writeError(w, http.StatusServiceUnavailable, "The workspace service is temporarily unavailable.")
 	}
 }

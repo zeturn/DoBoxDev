@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronRight, ChevronsUp, Clipboard, Download, Ellipsis, Eye, EyeOff, FilePlus2, FolderPlus, Pencil, RefreshCw, SquareTerminal, Trash2, Upload } from 'lucide-react'
+import { ChevronRight, ChevronsUp, Clipboard, Download, Ellipsis, Eye, EyeOff, FilePlus2, FolderPlus, Link2, Pencil, RefreshCw, SquareTerminal, Trash2, Upload } from 'lucide-react'
 import { APIError, api, downloadURL, endpoint, filePath } from './api'
 import { fileIcon } from './fileKinds'
+import { ObjectaryFolders, useObjectaryFolders, type FolderFileChange } from './ObjectaryFolders'
 import { ancestors, basename, isHiddenPath, isWithin, joinPath, movedPath, parentPath, validName } from './paths'
 import { readPreference, writePreference } from './session'
 import { invalidateListings, moveExpansion, removeExpansion, visibleRows, type Listings, type TreeRow } from './tree'
@@ -28,9 +29,12 @@ interface Props {
   uploaded: (path: string) => void
   changed: () => void
   report: (message: string) => void
+  objectary?: boolean
+  hasUnsavedFile: (path: string) => boolean
+  onFolderChange: (directory: string, deleted?: boolean, changes?: FolderFileChange[]) => void
 }
 
-export function FileTree({ id, revision, activePath, git, reveal, create, openFile, openTerminal, moveFiles, removeFiles, uploaded, changed, report }: Props) {
+export function FileTree({ id, revision, activePath, git, reveal, create, openFile, openTerminal, moveFiles, removeFiles, uploaded, changed, report, objectary, hasUnsavedFile, onFolderChange }: Props) {
   const [expanded, setExpanded] = useState(() => new Set(readPreference<string[]>('expanded.' + id, [])))
   const [showHidden, setShowHidden] = useState(() => readPreference('showHidden', true))
   const [listings, setListings] = useState<Listings>({})
@@ -54,6 +58,7 @@ export function FileTree({ id, revision, activePath, git, reveal, create, openFi
   const queuedFocus = useRef<string>(undefined)
   const confirm = useConfirm()
   const toast = useToast()
+  const objectaryFolders = useObjectaryFolders(id, Boolean(objectary), revision, onFolderChange, report)
   const rows = useMemo(() => visibleRows(listings, expanded, showHidden), [listings, expanded, showHidden])
   const active = rows.some(row => row.path === focused) ? focused : rows[0]?.path
   const visibleFolders = rows.filter(row => row.dir && expanded.has(row.path))
@@ -312,10 +317,20 @@ export function FileTree({ id, revision, activePath, git, reveal, create, openFi
 
   const closeMenu = (restore: boolean) => { if (restore) context?.trigger.focus(); setContext(undefined) }
   const row = context?.row
+  const canSaveToObjectary = row && !row.dir && objectaryFolders.changedFile(row.path)
   const actions = [
     { label: 'New file', icon: FilePlus2, run: () => startEdit('file', row) },
     { label: 'New folder', icon: FolderPlus, run: () => startEdit('folder', row) },
     ...(row ? [{ label: 'Rename', icon: Pencil, run: () => startEdit('rename', row) }] : []),
+    ...(row && canSaveToObjectary ? [
+      { label: 'Save to Objectary', icon: Link2, run: () => {
+        if (hasUnsavedFile(row.path)) {
+          report('Save the file in the workspace before saving it to Objectary.')
+          return
+        }
+        void objectaryFolders.save(row.path)
+      } },
+    ] : []),
     { label: 'Copy path', icon: Clipboard, run: () => void navigator.clipboard.writeText(row?.path ?? '.').then(() => toast('Path copied')).catch(() => report('Could not copy the path.')) },
     { label: 'Open terminal here', icon: SquareTerminal, run: () => openTerminal(row?.dir ? row.path : row?.parent ?? '.') },
   ]
@@ -338,6 +353,7 @@ export function FileTree({ id, revision, activePath, git, reveal, create, openFi
       <IconButton icon={ChevronsUp} label="Collapse all" onClick={() => setExpanded(new Set())} />
       <IconButton icon={showHidden ? Eye : EyeOff} label="Show hidden files" aria-pressed={showHidden} onClick={() => setShowHidden(value => !value)} />
     </header>
+    {objectary && <ObjectaryFolders actions={objectaryFolders} />}
     {edit && edit.action !== 'rename' && form}
     <div ref={tree} role="tree" aria-label="Workspace files" tabIndex={rows.length ? -1 : 0} className="ws-tree"
       data-drop={dragTarget === '.' || undefined} onContextMenu={event => showMenu(event)}
@@ -375,7 +391,7 @@ export function FileTree({ id, revision, activePath, git, reveal, create, openFi
     </div>
     {uploadStatus && <div className="ws-upload-status ws-truncate" role="status">{uploadStatus}</div>}
     {context && createPortal(<div className="ws-context-menu" role="menu" aria-label="File actions" ref={menu}
-      style={{ left: Math.max(4, Math.min(context.x, innerWidth - 204)), top: Math.max(4, Math.min(context.y, innerHeight - (row ? 294 : 205))) }}
+      style={{ left: Math.max(4, Math.min(context.x, innerWidth - 204)), top: Math.max(4, Math.min(context.y, innerHeight - (row ? (canSaveToObjectary ? 328 : 294) : 205))) }}
       onKeyDown={event => {
         if (event.key === 'Escape' || event.key === 'Tab') { event.preventDefault(); closeMenu(true) }
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return

@@ -143,7 +143,7 @@ func registerTestGrant(t *testing.T, d *DoCode, owner string, expiry time.Time) 
 	t.Helper()
 	ctx, cancel := context.WithDeadline(context.Background(), expiry)
 	t.Cleanup(cancel)
-	task := &activeTask{id: testTask, owner: owner, workspace: testWorkspace, model: "selected", session: "session", uid: "pod-uid",
+	task := &activeTask{id: testTask, owner: owner, workspace: testWorkspace, model: "selected", source: sessionSource{d.auth, "session"}, uid: "pod-uid",
 		hash: sha256.Sum256([]byte(testGrant)), ctx: ctx, cancel: cancel}
 	d.active[testTask] = task
 	return task

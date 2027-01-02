@@ -16,6 +16,10 @@ Kubernetes 控制服务从 `backend/cmd/dobox-workspaces` 启动，界面位于 
 
 工作区 Pod 使用独立用户命名空间和默认拒绝出网策略。基础工具预置在执行镜像中。停止操作保留数据卷，删除工作区会删除数据卷。BeanCS 当前的 `local-path` 卷与存储所在节点绑定。
 
+Workspaces 在 `POST /mcp` 提供 MCP 工具。客户端使用 BasaltPass 为 Workspaces 签发、授权范围包含 `workspaces.agent` 的用户交换令牌。BasaltPass 发现文档需要提供令牌内省地址。
+
+启用 Objectary 时，在工作区控制端同时配置 `WORKSPACES_OBJECTARY_URL`（Objectary 服务地址，省略 `/api/v1`）和 `WORKSPACES_OBJECTARY_RESOURCE`（BasaltPass 中的资源标识）。两项都留空时关闭文件夹连接。控制端需要能访问 Objectary，且其服务账号需要对工作区命名空间的 `persistentvolumeclaims` 执行 `patch`，以保存连接信息。BasaltPass 为读取授权 `objectary.files.read`，显式写回时另需 `objectary.files.write`。
+
 > 注意：本项目会访问 Docker Engine。生产环境使用前，请先完成权限隔离、资源配额、网络策略和安全审计。
 
 ## 功能特性

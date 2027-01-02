@@ -79,7 +79,7 @@ export function App() {
 
   if (account?.authenticated && !selected) return <WorkspaceList account={profile} apps={account.apps} notice={notice} open={id => void navigate(id)} />
   if (account?.authenticated) return <div className="ws-app">{notice}
-    <Workspace key={selected} id={selected} office={account.office} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
+    <Workspace key={selected} id={selected} office={account.office} objectary={account.objectary} leave={() => void navigate('')} dirtyChanged={markDirty} account={profile} />
   </div>
   return <main className="ws-login">
     {!account && !notice ? <Loading block label={t.loading} /> : <div className="ws-login-card">

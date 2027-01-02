@@ -59,6 +59,12 @@ func main() {
 	var result any = fileops.Result{Error: "The workspace is unavailable."}
 	if root, err := os.OpenRoot("/workspace"); err == nil {
 		defer root.Close()
+		if len(os.Args) == 2 && os.Args[1] == "objectary" {
+			if fileops.Objectary(root, os.Stdin, os.Stdout) != nil {
+				os.Exit(1)
+			}
+			return
+		}
 		if len(os.Args) == 4 && os.Args[1] == "download" && os.Args[2] == "--path" {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

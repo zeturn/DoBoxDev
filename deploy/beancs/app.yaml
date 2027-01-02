@@ -75,6 +75,11 @@ spec:
               value: http://apicred-backend.proj-apicred-hollowdata.svc.cluster.local:8103/v1
             - name: WORKSPACES_MODEL_RESOURCE
               value: '20'
+            # The controller copies connected folders from Objectary (BasaltPass app 22).
+            - name: WORKSPACES_OBJECTARY_URL
+              value: https://objectary.hollowdata.com
+            - name: WORKSPACES_OBJECTARY_RESOURCE
+              value: '22'
             - name: WORKSPACES_MODEL_CONNECT_URL
               value: https://apicred.hollowdata.com/
             # The BasaltPass client must allow the offline_access scope first,

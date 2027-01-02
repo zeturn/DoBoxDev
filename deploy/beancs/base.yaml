@@ -25,8 +25,12 @@ metadata:
   namespace: dobox-workspaces
 rules:
   - apiGroups: [""]
-    resources: ["pods", "persistentvolumeclaims"]
+    resources: ["pods"]
     verbs: ["create", "get", "list", "delete"]
+  # Connected Objectary folders are recorded in an annotation, hence patch.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["create", "get", "list", "delete", "patch"]
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]

@@ -161,7 +161,7 @@ func TestWorkspaceFileRoutes(t *testing.T) {
 
 func TestWorkspaceFileRoutesRejectOtherOwner(t *testing.T) {
 	auth, cookie := workspaceFileSession(t)
-	kube := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	kube := testHTTP(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/persistentvolumeclaims/dobox-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
 			t.Errorf("unexpected Kubernetes request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(500)
@@ -173,9 +173,9 @@ func TestWorkspaceFileRoutesRejectOtherOwner(t *testing.T) {
 				ownerLabel: "other-owner", idLabel: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 			}},
 		})
-	}))
-	defer kube.Close()
-	runtime, err := NewRuntime(RuntimeConfig{Image: "sandbox", Namespace: "workspace", MaxPerUser: 2}, &rest.Config{Host: kube.URL})
+	})
+	runtime, err := NewRuntime(RuntimeConfig{Image: "sandbox", Namespace: "workspace", MaxPerUser: 2},
+		&rest.Config{Host: "https://kubernetes.test", Transport: kube.Transport})
 	if err != nil {
 		t.Fatal(err)
 	}
