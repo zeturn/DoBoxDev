@@ -262,7 +262,8 @@ func scanObjectary(dir *os.Root, prefix string, local map[string]ObjectaryLocal,
 			}
 			name := item.Name()
 			relative := path.Join(prefix, name)
-			stat, statErr := item.Info()
+			// item.Info() finds nothing in a directory opened by descriptor with Go 1.26.0.
+			stat, statErr := dir.Lstat(name)
 			if errors.Is(statErr, fs.ErrNotExist) {
 				continue
 			}
