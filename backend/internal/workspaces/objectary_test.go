@@ -71,10 +71,10 @@ func TestObjectarySyncAndWriteBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := []objectaryNode{
-		{ID: "edit", Type: "file", Name: "edit.txt", Key: "k-edit", Version: "e1", Size: 3},
-		{ID: "update", Type: "file", Name: "Update.txt", Key: "k-update", Version: "u1", Size: 3},
-		{ID: "case", Type: "file", Name: "update.txt", Key: "k-case", Version: "c1", Size: 3},
-		{ID: "remove", Type: "file", Name: "remove.txt", Key: "k-remove", Version: "r1", Size: 3},
+		{ID: "edit", Type: "file", Name: "edit.txt", Key: "k-edit", Version: "11", Size: 3},
+		{ID: "update", Type: "file", Name: "Update.txt", Key: "k-update", Version: "21", Size: 3},
+		{ID: "case", Type: "file", Name: "update.txt", Key: "k-case", Version: "31", Size: 3},
+		{ID: "remove", Type: "file", Name: "remove.txt", Key: "k-remove", Version: "41", Size: 3},
 	}
 	content := map[string]string{"edit": "old", "update": "old", "case": "one", "remove": "old", "add": "new"}
 	downloads := map[string]int{}
@@ -106,7 +106,7 @@ func TestObjectarySyncAndWriteBack(t *testing.T) {
 			downloads[node]++
 			_, _ = io.WriteString(w, content[node])
 		case endpoint == "/files/k-edit/replace":
-			if r.Header.Get("If-Match") != `"e1"` {
+			if r.Header.Get("If-Match") != `"11"` {
 				t.Error("replacement omitted the manifest version")
 			}
 			checkObjectaryUpload(t, r, "edit.txt", "mine")
@@ -114,11 +114,11 @@ func TestObjectarySyncAndWriteBack(t *testing.T) {
 			if forceConflict {
 				w.WriteHeader(412)
 			} else {
-				writeJSON(w, 200, map[string]string{"versionId": "e3"})
+				writeJSON(w, 200, map[string]int{"versionId": 13})
 			}
 		case endpoint == "/files/upload":
 			checkObjectaryUpload(t, r, "new.txt", "extra")
-			rootItems = append(rootItems, objectaryNode{ID: "uploaded", Type: "file", Name: "new.txt", Key: "new-key", Version: "n1", Size: 5})
+			rootItems = append(rootItems, objectaryNode{ID: "uploaded", Type: "file", Name: "new.txt", Key: "new-key", Version: "51", Size: 5})
 			writeJSON(w, 201, map[string]string{"key": "new-key"})
 		case endpoint == "/nodes/uploaded/move":
 			var body map[string]string
@@ -127,8 +127,9 @@ func TestObjectarySyncAndWriteBack(t *testing.T) {
 			}
 			moved = true
 			files = append(files, rootItems[len(rootItems)-1])
+			files[len(files)-1].ID = "relocated"
 			rootItems = rootItems[:len(rootItems)-1]
-			w.WriteHeader(204)
+			writeJSON(w, 200, map[string]any{"moved": true, "item": map[string]string{"oldNodeId": "uploaded", "nodeId": "relocated"}})
 		default:
 			t.Error("unexpected Objectary operation")
 			w.WriteHeader(404)
@@ -165,9 +166,9 @@ func TestObjectarySyncAndWriteBack(t *testing.T) {
 		}
 	}
 	write("edit.txt", "mine")
-	files[0].Version, files[1].Version = "e2", "u2"
+	files[0].Version, files[1].Version = "12", "22"
 	content["update"] = "two"
-	files = append(files[:3], objectaryNode{ID: "add", Type: "file", Name: "add.txt", Key: "k-add", Version: "a1", Size: 3})
+	files = append(files[:3], objectaryNode{ID: "add", Type: "file", Name: "add.txt", Key: "k-add", Version: "61", Size: 3})
 	got, err = o.refresh(ctx, source, owner, testWorkspace, got.ID)
 	if err != nil || strings.Join(got.LocalChanges, ",") != "edit.txt" || downloads["edit"] != 1 ||
 		downloads["update"] != 2 || downloads["case"] != 1 || downloads["add"] != 1 {
@@ -201,6 +202,9 @@ func TestObjectarySyncAndWriteBack(t *testing.T) {
 	write("new.txt", "extra")
 	if _, err := o.save(ctx, source, owner, testWorkspace, got.ID, base+"/new.txt"); err != nil || !moved {
 		t.Fatal(err)
+	}
+	if plan, _, err := o.planSave(ctx, source, owner, testWorkspace, got.ID, base+"/new.txt"); err != nil || !plan.replace {
+		t.Fatal("a moved file cannot be saved again", err)
 	}
 	write("edit.txt", "local")
 	files = files[1:]
@@ -271,7 +275,7 @@ func TestObjectaryPreflightAndSymlinks(t *testing.T) {
 		{"../escape", 0, errObjectaryName}, {"..", 0, errObjectaryName}, {"slash/name", 0, errObjectaryName},
 		{"control\u0003", 0, errObjectaryName},
 	} {
-		hostile = objectaryNode{ID: "hostile", Key: "key", Version: "v1", Type: "file", Name: tc.name, Size: tc.size}
+		hostile = objectaryNode{ID: "hostile", Key: "key", Version: "71", Type: "file", Name: tc.name, Size: tc.size}
 		_, err := o.connect(context.Background(), sessionSource{d.auth, "session"}, sandbox.owner, testWorkspace, "root", "")
 		if !errors.Is(err, tc.want) || len(runtime.folders) != 0 {
 			t.Fatal(tc.name, err)

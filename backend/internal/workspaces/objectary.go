@@ -233,11 +233,11 @@ func (c *objectaryClient) tree(ctx context.Context, token, root string) (objecta
 					len(tree.files) >= fileops.ObjectaryFileCount {
 					return false, errObjectaryLimit
 				}
-				if node.Key == "" || len(node.Key) > 1024 || !validObjectaryVersion(node.Version) {
+				if node.Key == "" || len(node.Key) > 1024 || !validObjectaryVersion(node.Version.String()) {
 					return false, errObjectaryUnavailable
 				}
 				total += node.Size
-				tree.files[name] = fileops.ObjectaryEntry{NodeID: node.ID, Key: node.Key, Version: node.Version, Size: node.Size}
+				tree.files[name] = fileops.ObjectaryEntry{NodeID: node.ID, Key: node.Key, Version: node.Version.String(), Size: node.Size}
 			default:
 				return false, errObjectaryUnavailable
 			}
@@ -619,13 +619,13 @@ func (o *Objectary) save(ctx context.Context, source tokenSource, owner, id, fid
 	entry := plan.entry
 	if plan.replace {
 		var replaced struct {
-			Version string `json:"versionId"`
+			Version json.Number `json:"versionId"`
 		}
 		err := o.client.upload(ctx, token, "/files/"+url.PathEscape(entry.Key)+"/replace", path.Base(name), entry.Version, content, &replaced)
 		if err != nil {
 			return nil, err
 		}
-		entry.Version = replaced.Version
+		entry.Version = replaced.Version.String()
 	} else {
 		entry, err = o.saveNew(ctx, plan, token, content)
 		if err != nil {
@@ -654,7 +654,7 @@ func (o *Objectary) saveNew(ctx context.Context, plan savePlan, token string, co
 	if uploaded.Key != "" {
 		_ = o.client.eachChild(ctx, plan.readToken, "root", func(item objectaryNode) (bool, error) {
 			if item.Type == "file" && item.Key == uploaded.Key && validObjectaryID(item.ID) {
-				entry = fileops.ObjectaryEntry{NodeID: item.ID, Key: item.Key, Version: item.Version}
+				entry = fileops.ObjectaryEntry{NodeID: item.ID, Key: item.Key, Version: item.Version.String()}
 				uploadedName = item.Name
 				return true, nil
 			}
@@ -678,7 +678,16 @@ func (o *Objectary) saveNew(ctx context.Context, plan savePlan, token string, co
 			}
 			return entry, operationError{status, "The file was uploaded to the Objectary root, but could not be moved to the target folder. Check the root before retrying."}
 		}
-		resp.Body.Close()
+		// Objectary gives a moved file a new ID.
+		var moved struct {
+			Item struct {
+				ID string `json:"nodeId"`
+			} `json:"item"`
+		}
+		if err := readObjectaryJSON(resp, &moved); err != nil || !validObjectaryID(moved.Item.ID) {
+			return entry, operationError{502, "Objectary saved the file without returning its new location. Refresh the folder before saving again."}
+		}
+		entry.NodeID = moved.Item.ID
 	}
 	return entry, nil
 }

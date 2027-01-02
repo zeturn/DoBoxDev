@@ -30,14 +30,14 @@ type objectaryClient struct {
 }
 
 type objectaryNode struct {
-	ID      string `json:"nodeId"`
-	Parent  string `json:"parentId"`
-	Type    string `json:"type"`
-	Name    string `json:"name"`
-	Key     string `json:"key,omitempty"`
-	Version string `json:"currentVersionId,omitempty"`
-	Size    int64  `json:"size"`
-	Trashed bool   `json:"isTrashed"`
+	ID      string      `json:"nodeId"`
+	Parent  string      `json:"parentId"`
+	Type    string      `json:"type"`
+	Name    string      `json:"name"`
+	Key     string      `json:"key,omitempty"`
+	Version json.Number `json:"currentVersionId,omitempty"`
+	Size    int64       `json:"size"`
+	Trashed bool        `json:"isTrashed"`
 }
 
 type objectaryPage struct {
