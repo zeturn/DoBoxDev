@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: http
-          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:0255109c56747bb4b24635d4b20a01bc35de24494763f9964cf7b1b9e8a9797b
+          image: registry.beancs.com/hollowdata/dobox-workspaces@sha256:6002de15637bc374da3b0d6b35d51d392ef924e83b16750dbf23f6d450391667
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -55,7 +55,7 @@ spec:
             - name: WORKSPACES_SANDBOX_NAMESPACE
               value: dobox-workspaces
             - name: WORKSPACES_SANDBOX_IMAGE
-              value: registry.beancs.com/hollowdata/dobox-workspace-sandbox@sha256:dc73c03aabdcb8226bb5cd32c0e35ce9094f6aa7ef169e2b891d8a22e44df9f3
+              value: registry.beancs.com/hollowdata/dobox-workspace-sandbox@sha256:c6db05eb5ac60974cf0980e14485fc50bef9a1c23c551a19d0b3a13c0a7f9bde
             - name: WORKSPACES_IMAGE_PULL_SECRET
               value: beancs-registry-pull
             - name: WORKSPACES_SANDBOX_ARCH
