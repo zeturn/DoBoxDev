@@ -27,3 +27,17 @@
 .ws-context-menu > :is(a, button) { justify-content: flex-start; gap: 8px; border: 0; font-size: 13px; min-height: 33px; padding-inline: 8px; color: var(--wc-text-primary); }
 .ws-context-menu > .ws-danger-text { color: var(--wc-danger); }
 @media (pointer: coarse) { .ws-tree-row .ws-row-menu { opacity: 1; width: 44px; height: 44px; } .ws-tree-row { min-height: 44px; } }
+
+.ws-objectary { flex: 0 1 auto; min-height: 38px; max-height: 42%; display: flex; flex-direction: column; border-bottom: 1px solid var(--wc-border-default); }
+.ws-objectary > button { justify-content: flex-start; white-space: normal; text-align: start; font-size: 12px; margin: 3px 5px; }
+.ws-objectary-connections { min-height: 0; margin: 0; padding: 0 4px 3px 10px; overflow: auto; list-style: none; }
+.ws-objectary-connections li { display: flex; align-items: center; gap: 2px; padding-block: 2px; }
+.ws-objectary-label { flex: 1; min-width: 0; display: grid; font-size: 12px; }
+.ws-objectary-label small { color: var(--wc-text-secondary); }
+.ws-objectary-connections button { flex: none; }
+.ws-objectary-browse { display: grid; gap: 4px; max-height: min(50dvh, 25rem); overflow: auto; }
+.ws-objectary-location { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.ws-objectary-browse .ws-objectary-node { justify-content: flex-start; text-align: start; min-width: 0; white-space: normal; }
+.ws-objectary-node span { flex: 1; overflow-wrap: anywhere; }
+.ws-objectary-node svg { flex: none; }
+.ws-objectary-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

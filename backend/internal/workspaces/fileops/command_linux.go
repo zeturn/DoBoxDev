@@ -47,8 +47,22 @@ func RunCommand(root *os.Root, input io.Reader) (CommandResult, error) {
 	cmd.Env = append(os.Environ(), "PWD="+filepath.Join(root.Name(), request.Cwd))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = w, w
+	var stderrR, stderrW *os.File
+	stderr := headTail{limit: output.limit}
+	if request.Separate {
+		stderrR, stderrW, err = os.Pipe()
+		if err != nil {
+			_ = w.Close()
+			return result, err
+		}
+		defer stderrR.Close()
+		cmd.Stderr = stderrW
+	}
 	err = cmd.Start()
 	w.Close()
+	if stderrW != nil {
+		_ = stderrW.Close()
+	}
 	if err != nil {
 		result.Output, result.ExitCode = "The command could not start.", 127
 		return result, nil
@@ -58,6 +72,10 @@ func RunCommand(root *os.Root, input io.Reader) (CommandResult, error) {
 	eof := make(chan struct{})
 	go func() { done <- cmd.Wait() }()
 	go func() { _, _ = io.Copy(&output, r); close(drained) }()
+	stderrDrained := make(chan struct{})
+	if stderrR != nil {
+		go func() { _, _ = io.Copy(&stderr, stderrR); close(stderrDrained) }()
+	}
 	go func() { _, _ = io.Copy(io.Discard, reader); close(eof) }()
 	timer := time.NewTimer(time.Duration(min(request.Timeout, 300)) * time.Second)
 	defer timer.Stop()
@@ -97,7 +115,16 @@ func RunCommand(root *os.Root, input io.Reader) (CommandResult, error) {
 		_ = r.Close()
 		<-drained
 	}
-	result.Output, result.Truncated = output.output(), output.count > output.limit
+	if stderrR != nil {
+		select {
+		case <-stderrDrained:
+		case <-time.After(200 * time.Millisecond):
+			_ = stderrR.Close()
+			<-stderrDrained
+		}
+		result.Stderr = stderr.output()
+	}
+	result.Output, result.Truncated = output.output(), output.count > output.limit || stderr.count > stderr.limit
 	result.ExitCode = cmd.ProcessState.ExitCode()
 	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 		result.ExitCode = 128 + int(status.Signal())

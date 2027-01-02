@@ -59,3 +59,21 @@ func TestWorkspaceCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestRunCommandSeparateOutput(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	input, writer := io.Pipe()
+	defer input.Close()
+	defer writer.Close()
+	go func() {
+		_, _ = io.WriteString(writer, `{"command":["sh","-c","printf normal; printf error >&2; exit 7"],"cwd":".","timeout_sec":2,"output_limit":6,"separate_output":true}`+"\n")
+	}()
+	result, err := RunCommand(root, input)
+	if err != nil || result.Output != "normal" || result.Stderr != "error" || result.ExitCode != 7 || result.TimedOut {
+		t.Fatal(result, err)
+	}
+}

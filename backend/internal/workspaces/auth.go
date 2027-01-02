@@ -38,14 +38,18 @@ type AuthConfig struct {
 }
 
 type Auth struct {
-	issuer    string
-	origin    string
-	oauth     oauth2.Config
-	verifier  *oidc.IDTokenVerifier
-	cookies   cipher.AEAD
-	client    *http.Client
-	sessionMu sync.Mutex
-	sessions  map[string]*session
+	introspectionURL string
+	introspectionMu  sync.Mutex
+	introspected     map[[sha256.Size]byte]mcpIdentity
+	instructionKey   [sha256.Size]byte
+	issuer           string
+	origin           string
+	oauth            oauth2.Config
+	verifier         *oidc.IDTokenVerifier
+	cookies          cipher.AEAD
+	client           *http.Client
+	sessionMu        sync.Mutex
+	sessions         map[string]*session
 }
 
 type session struct {
@@ -125,12 +129,24 @@ func NewAuth(ctx context.Context, cfg AuthConfig) (*Auth, error) {
 	if err != nil {
 		return nil, errors.New("BasaltPass discovery failed")
 	}
+	var metadata struct {
+		Introspection string `json:"introspection_endpoint"`
+	}
+	if err := provider.Claims(&metadata); err != nil {
+		return nil, errors.New("Invalid BasaltPass discovery metadata.")
+	}
+	if metadata.Introspection != "" {
+		endpoint, err := url.Parse(metadata.Introspection)
+		if err != nil || endpoint.Scheme != "https" || endpoint.Host == "" || endpoint.User != nil || endpoint.Fragment != "" {
+			return nil, errors.New("BasaltPass introspection must use an HTTPS endpoint.")
+		}
+	}
 	scopes := []string{oidc.ScopeOpenID, "profile", "email"}
 	if cfg.Refresh {
 		scopes = append(scopes, oidc.ScopeOfflineAccess)
 	}
 	return &Auth{
-		issuer: cfg.Issuer, origin: cfg.Origin, cookies: cookies, client: client,
+		introspectionURL: metadata.Introspection, instructionKey: sha256.Sum256(append([]byte("dobox-task-instructions"), key...)), issuer: cfg.Issuer, origin: cfg.Origin, cookies: cookies, client: client,
 		verifier: provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}),
 		oauth: oauth2.Config{
 			ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: provider.Endpoint(),

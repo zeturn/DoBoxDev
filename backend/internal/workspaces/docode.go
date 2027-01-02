@@ -36,6 +36,7 @@ type DoCode struct {
 	config                 DoCodeConfig
 	auth                   *Auth
 	sandbox                taskSandbox
+	folders                *Objectary
 	serviceHTTP, modelHTTP *http.Client
 	mu                     sync.Mutex
 	active                 map[string]*activeTask
@@ -44,15 +45,16 @@ type DoCode struct {
 }
 
 type activeTask struct {
-	id, owner, workspace, model, session string
-	uid                                  string
-	hash                                 [sha256.Size]byte
-	ctx                                  context.Context
-	cancel                               context.CancelFunc
-	dispatched                           chan struct{}
-	tokenMu                              sync.Mutex
-	token                                accessToken
-	calls                                atomic.Int32
+	id, owner, workspace, model string
+	source                      tokenSource
+	uid                         string
+	hash                        [sha256.Size]byte
+	ctx                         context.Context
+	cancel                      context.CancelFunc
+	dispatched                  chan struct{}
+	tokenMu                     sync.Mutex
+	token                       accessToken
+	calls                       atomic.Int32
 }
 
 func NewDoCode(cfg DoCodeConfig, auth *Auth, runtime *Runtime) (*DoCode, error) {
@@ -93,7 +95,7 @@ func newDoCode(cfg DoCodeConfig, auth *Auth, sandbox taskSandbox) (*DoCode, erro
 }
 
 func (d *DoCode) lifetime() time.Duration {
-	return time.Duration(d.config.MaxSeconds+120) * time.Second
+	return time.Duration(d.config.MaxSeconds)*time.Second + taskTokenMargin
 }
 
 func (d *DoCode) request(ctx context.Context, client *http.Client, method, endpoint, token string, body []byte) (*http.Response, error) {
@@ -128,6 +130,8 @@ type taskView struct {
 	DiffTruncated bool                  `json:"diff_truncated"`
 	Verified      bool                  `json:"verified"`
 	Checks        *json.RawMessage      `json:"checks,omitempty"`
+	FoldersNotice string                `json:"folders_notice,omitempty"`
+	FolderChanges []fileops.ChangedFile `json:"folders_changed_files,omitempty"`
 }
 
 type chatView struct {
@@ -179,6 +183,17 @@ func (d *DoCode) serviceQuery(ctx context.Context, method, path, owner, workspac
 			if err != nil || json.Unmarshal(data, result) != nil {
 				return 503
 			}
+			switch value := result.(type) {
+			case *taskView:
+				value.Instruction = d.auth.originalTaskInstruction(value.ID, value.Instruction)
+			case *taskDetail:
+				value.Task.Instruction = d.auth.originalTaskInstruction(value.Task.ID, value.Task.Instruction)
+			case *[]taskView:
+				for i := range *value {
+					task := &(*value)[i]
+					task.Instruction = d.auth.originalTaskInstruction(task.ID, task.Instruction)
+				}
+			}
 		}
 		return resp.StatusCode
 	case 404, 409, 429:
@@ -188,17 +203,29 @@ func (d *DoCode) serviceQuery(ctx context.Context, method, path, owner, workspac
 	}
 }
 
-func taskError(w http.ResponseWriter, status int) {
+type operationError struct {
+	status  int
+	message string
+}
+
+func (e operationError) Error() string { return e.message }
+
+func taskFailure(status int) operationError {
 	switch status {
 	case 404:
-		writeError(w, status, "Task not found.")
+		return operationError{status, "Task not found."}
 	case 409:
-		writeError(w, status, "A task is already running in this workspace.")
+		return operationError{status, "A task is already running in this workspace."}
 	case 429:
-		writeError(w, status, "The AI task limit has been reached. Try again when a task finishes.")
+		return operationError{status, "The AI task limit has been reached. Try again when a task finishes."}
 	default:
-		writeError(w, 503, "The AI task service is temporarily unavailable.")
+		return operationError{503, "The AI task service is temporarily unavailable."}
 	}
+}
+
+func taskError(w http.ResponseWriter, status int) {
+	failure := taskFailure(status)
+	writeError(w, failure.status, failure.message)
 }
 
 func (s *server) registerDoCode(mux *http.ServeMux) {
@@ -226,12 +253,33 @@ func (s *server) chats(w http.ResponseWriter, r *http.Request, _ Account, owner 
 		s.reply(w, nil, err, 200)
 		return
 	}
+	chats, err := d.listChats(r.Context(), owner, id)
+	s.reply(w, chats, err, 200)
+}
+
+func (d *DoCode) listChats(ctx context.Context, owner, id string) ([]chatView, error) {
 	chats := []chatView{}
-	if status := d.service(r.Context(), "GET", "/chats", owner, id, "", nil, &chats); status != 200 {
-		taskError(w, status)
-		return
+	if status := d.service(ctx, "GET", "/chats", owner, id, "", nil, &chats); status != 200 {
+		return nil, taskFailure(status)
 	}
-	writeJSON(w, 200, chats)
+	return chats, nil
+}
+
+func (d *DoCode) listTasks(ctx context.Context, owner, id, chat string) ([]taskView, error) {
+	tasks, query := []taskView{}, url.Values{}
+	if chat != "" {
+		if !fileops.TaskID.MatchString(chat) {
+			return nil, taskFailure(404)
+		}
+		query.Set("chat_id", chat)
+	}
+	if status := d.serviceQuery(ctx, "GET", "/tasks", owner, id, query, nil, &tasks); status != 200 {
+		return nil, taskFailure(status)
+	}
+	for _, row := range tasks {
+		d.observe(owner, id, row)
+	}
+	return tasks, nil
 }
 
 func (s *server) tasks(w http.ResponseWriter, r *http.Request, account Account, owner string) {
@@ -250,29 +298,25 @@ func (s *server) tasks(w http.ResponseWriter, r *http.Request, account Account, 
 		return
 	}
 	if task == "" {
-		tasks, query, limit := []taskView{}, url.Values{}, 20
-		if chat := r.URL.Query().Get("chat"); chat != "" {
-			if !fileops.TaskID.MatchString(chat) {
-				taskError(w, 404)
-				return
-			}
-			query.Set("chat_id", chat)
+		chat, limit := r.URL.Query().Get("chat"), 20
+		if chat != "" {
 			limit = 50
 		}
-		status := d.serviceQuery(r.Context(), "GET", "/tasks", owner, id, query, nil, &tasks)
-		if status != 200 {
-			taskError(w, status)
-			return
-		}
-		for _, row := range tasks {
-			d.observe(owner, id, row)
-		}
-		writeJSON(w, 200, tasks[:min(limit, len(tasks))])
+		tasks, err := d.listTasks(r.Context(), owner, id, chat)
+		s.reply(w, tasks[:min(limit, len(tasks))], err, 200)
 		return
 	}
+	detail, err := d.taskDetail(r.Context(), owner, id, task, r.URL.Query().Get("after"), r.Method == http.MethodPost)
+	s.reply(w, detail, err, 200)
+}
+
+func (d *DoCode) taskDetail(ctx context.Context, owner, id, task, after string, cancel bool) (taskDetail, error) {
 	var detail taskDetail
-	endpoint := "/tasks/" + task
-	if r.Method == http.MethodPost {
+	if !fileops.TaskID.MatchString(task) {
+		return detail, taskFailure(404)
+	}
+	endpoint, method := "/tasks/"+task, http.MethodGet
+	if cancel {
 		release := d.blockWorkspace(id)
 		defer release()
 		d.mu.Lock()
@@ -281,51 +325,70 @@ func (s *server) tasks(w http.ResponseWriter, r *http.Request, account Account, 
 		if running != nil && running.owner == owner && running.workspace == id {
 			select {
 			case <-running.dispatched:
-			case <-r.Context().Done():
-				return
+			case <-ctx.Done():
+				return detail, taskFailure(503)
 			}
 		}
 		defer d.revoke(owner, id, task)
-		endpoint += "/cancel"
+		endpoint, method = endpoint+"/cancel", http.MethodPost
 	}
-	status := d.service(r.Context(), r.Method, endpoint, owner, id, r.URL.Query().Get("after"), nil, &detail)
+	status := d.service(ctx, method, endpoint, owner, id, after, nil, &detail)
 	if status != 200 {
-		taskError(w, status)
-		return
+		return detail, taskFailure(status)
 	}
 	d.observe(owner, id, detail.Task)
-	writeJSON(w, 200, detail)
+	return detail, nil
 }
 
 func (s *server) startTask(w http.ResponseWriter, r *http.Request, account Account, owner, id string) {
-	d := s.docode
 	var input taskInput
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
-	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || !fileops.TaskID.MatchString(input.ID) ||
-		(input.ChatID != "" && !fileops.TaskID.MatchString(input.ChatID)) ||
-		strings.TrimSpace(input.Instruction) == "" || utf8.RuneCountInString(input.Instruction) > 8000 {
+	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF {
 		writeError(w, 400, "Enter a task ID and an instruction between 1 and 8,000 characters.")
 		return
 	}
+	task, err := s.docode.start(r.Context(), sessionSource{s.auth, account.SessionID}, owner, id, input, false)
+	s.reply(w, task, err, 202)
+}
+
+func validTaskInput(input taskInput) bool {
+	return fileops.TaskID.MatchString(input.ID) && (input.ChatID == "" || fileops.TaskID.MatchString(input.ChatID)) &&
+		strings.TrimSpace(input.Instruction) != "" && utf8.RuneCountInString(input.Instruction) <= 8000
+}
+
+func (d *DoCode) start(requestCtx context.Context, source tokenSource, owner, id string, input taskInput, defaultModel bool) (taskView, error) {
+	if !validTaskInput(input) {
+		return taskView{}, operationError{400, "Enter a task ID and an instruction between 1 and 8,000 characters."}
+	}
+	configured := d.lifetime() - taskTokenMargin
+	maxRuntime := source.taskRuntime(configured)
+	if maxRuntime <= 0 || (maxRuntime < configured && maxRuntime < 5*time.Minute) {
+		return taskView{}, operationError{409, "The agent token has less than five minutes left for a task after the two-minute token margin."}
+	}
 	var previous taskDetail
-	existing := d.service(r.Context(), "GET", "/tasks/"+input.ID, owner, id, "", nil, &previous)
+	existing := d.service(requestCtx, "GET", "/tasks/"+input.ID, owner, id, "", nil, &previous)
 	if existing == 200 {
 		d.observe(owner, id, previous.Task)
-		writeJSON(w, 202, previous.Task)
-		return
+		return previous.Task, nil
 	}
 	if existing != 404 {
-		taskError(w, existing)
-		return
+		return taskView{}, taskFailure(existing)
 	}
-	state := d.models(r.Context(), account, owner)
+	var state modelState
+	if session, ok := source.(sessionSource); ok {
+		state = d.models(requestCtx, Account{SessionID: session.id}, owner)
+	} else {
+		state = d.agentModels(requestCtx, source)
+	}
+	if defaultModel && input.Model == "" && len(state.Models) > 0 {
+		input.Model = state.Models[0].ID
+	}
 	allowed := false
 	for _, model := range state.Models {
 		allowed = allowed || model.ID == input.Model
 	}
 	if state.State != "ready" || !allowed {
-		writeError(w, 409, "Choose an available AI model and check your sign-in.")
-		return
+		return taskView{}, operationError{409, "Choose an available AI model and check your sign-in."}
 	}
 	d.mu.Lock()
 	status := 0
@@ -345,15 +408,14 @@ func (s *server) startTask(w http.ResponseWriter, r *http.Request, account Accou
 		d.mu.Unlock()
 		select {
 		case <-duplicate.dispatched:
-			code := d.service(r.Context(), "GET", "/tasks/"+input.ID, owner, id, "", nil, &previous)
+			code := d.service(requestCtx, "GET", "/tasks/"+input.ID, owner, id, "", nil, &previous)
 			if code == 200 {
-				writeJSON(w, 202, previous.Task)
-			} else {
-				taskError(w, code)
+				return previous.Task, nil
 			}
-		case <-r.Context().Done():
+			return taskView{}, taskFailure(code)
+		case <-requestCtx.Done():
+			return taskView{}, taskFailure(503)
 		}
-		return
 	}
 	if d.stopping[id] != 0 {
 		status = 409
@@ -366,12 +428,16 @@ func (s *server) startTask(w http.ResponseWriter, r *http.Request, account Accou
 	}
 	if status != 0 {
 		d.mu.Unlock()
-		taskError(w, status)
-		return
+		return taskView{}, taskFailure(status)
+	}
+	maxRuntime = source.taskRuntime(configured)
+	if maxRuntime <= 0 || (maxRuntime < configured && maxRuntime < 5*time.Minute) {
+		d.mu.Unlock()
+		return taskView{}, operationError{409, "The agent token has less than five minutes left for a task after the two-minute token margin."}
 	}
 	grant := rand.Text() + rand.Text()
-	taskCtx, cancel := context.WithTimeout(context.Background(), d.lifetime())
-	task := &activeTask{id: input.ID, owner: owner, workspace: id, model: input.Model, session: account.SessionID,
+	taskCtx, cancel := context.WithTimeout(context.Background(), maxRuntime+taskTokenMargin)
+	task := &activeTask{id: input.ID, owner: owner, workspace: id, model: input.Model, source: source,
 		hash: sha256.Sum256([]byte(grant)), ctx: taskCtx, cancel: cancel, dispatched: make(chan struct{})}
 	d.active[task.id] = task
 	d.mu.Unlock()
@@ -386,45 +452,55 @@ func (s *server) startTask(w http.ResponseWriter, r *http.Request, account Accou
 	defer done()
 	switch status := d.service(ctx, "GET", "/tasks/"+input.ID, owner, id, "", nil, &previous); status {
 	case 200:
-		writeJSON(w, 202, previous.Task)
-		return
+		return previous.Task, nil
 	case 404:
 	default:
-		taskError(w, status)
-		return
+		return taskView{}, taskFailure(status)
 	}
 	pod, err := d.sandbox.readyPod(ctx, owner, id)
 	if err != nil {
-		s.reply(w, nil, err, 200)
-		return
+		return taskView{}, err
+	}
+	dispatchInput := input
+	var foldersNotice string
+	var folderChanges []fileops.ChangedFile
+	if d.folders != nil {
+		var directories []string
+		directories, folderChanges, foldersNotice = d.folders.beforeTask(ctx, source, owner, id, pod)
+		dispatchInput.Instruction = d.auth.withFolderInstructions(input.ID, input.Instruction, directories, foldersNotice != "")
+		if utf8.RuneCountInString(dispatchInput.Instruction) > 8000 {
+			return taskView{}, operationError{400, "Shorten the instruction to make room for the Objectary folder context within 8,000 characters."}
+		}
 	}
 	data, err := d.sandbox.taskExec(ctx, pod, []string{"snapshot", input.ID}, nil, false)
 	if err != nil {
-		s.reply(w, nil, err, 200)
-		return
+		return taskView{}, err
 	}
 	var snapshot fileops.Result
 	if json.Unmarshal(data, &snapshot) != nil {
-		taskError(w, 503)
-		return
+		return taskView{}, taskFailure(503)
 	}
 	if snapshot.Error != "" {
-		writeError(w, 422, snapshot.Error)
-		return
+		if defaultModel {
+			return taskView{}, operationError{422, "The workspace snapshot could not be created."}
+		}
+		return taskView{}, operationError{422, snapshot.Error}
 	}
 	current, err := d.sandbox.readyPod(ctx, owner, id)
 	if err != nil || string(current.UID) != string(pod.UID) || ctx.Err() != nil {
-		writeError(w, 409, "The workspace was stopped or replaced.")
-		return
+		return taskView{}, operationError{409, "The workspace was stopped or replaced."}
 	}
 	d.mu.Lock()
 	if d.stopping[id] != 0 || task.ctx.Err() != nil {
 		d.mu.Unlock()
-		writeError(w, 409, "The workspace was stopped or replaced.")
-		return
+		return taskView{}, operationError{409, "The workspace was stopped or replaced."}
 	}
 	task.uid = string(pod.UID)
 	d.mu.Unlock()
+	maxRuntime = source.taskRuntime(configured)
+	if maxRuntime <= 0 || (maxRuntime < configured && maxRuntime < 5*time.Minute) {
+		return taskView{}, operationError{409, "The agent token has less than five minutes left for a task after the two-minute token margin."}
+	}
 	var created taskView
 	status = d.service(ctx, "POST", "/tasks", owner, id, "", struct {
 		taskInput
@@ -432,15 +508,16 @@ func (s *server) startTask(w http.ResponseWriter, r *http.Request, account Accou
 		Workspace string `json:"workspace_id"`
 		Grant     string `json:"grant"`
 		Seconds   int    `json:"max_runtime_seconds"`
-	}{input, owner, id, grant, d.config.MaxSeconds}, &created)
+	}{dispatchInput, owner, id, grant, int(maxRuntime / time.Second)}, &created)
 	if status != 202 {
-		taskError(w, status)
-		return
+		return taskView{}, taskFailure(status)
 	}
 	accepted = true
+	created.Instruction = input.Instruction
+	created.FoldersNotice, created.FolderChanges = foldersNotice, folderChanges
 	d.observe(owner, id, created)
 	go d.monitor(task)
-	writeJSON(w, 202, created)
+	return created, nil
 }
 
 func (d *DoCode) remove(task *activeTask) {
@@ -491,8 +568,12 @@ func (d *DoCode) monitor(task *activeTask) {
 
 func (d *DoCode) blockWorkspace(workspace string) func() {
 	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.blockWorkspaceLocked(workspace)
+}
+
+func (d *DoCode) blockWorkspaceLocked(workspace string) func() {
 	d.stopping[workspace]++
-	d.mu.Unlock()
 	return func() {
 		d.mu.Lock()
 		defer d.mu.Unlock()

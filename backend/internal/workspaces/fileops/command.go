@@ -3,14 +3,16 @@ package fileops
 import "bytes"
 
 type Command struct {
-	Command []string `json:"command"`
-	Cwd     string   `json:"cwd"`
-	Timeout int      `json:"timeout_sec"`
-	Limit   int      `json:"output_limit"`
+	Command  []string `json:"command"`
+	Cwd      string   `json:"cwd"`
+	Timeout  int      `json:"timeout_sec"`
+	Limit    int      `json:"output_limit"`
+	Separate bool     `json:"separate_output,omitempty"`
 }
 
 type CommandResult struct {
 	Output    string `json:"output"`
+	Stderr    string `json:"stderr,omitempty"`
 	ExitCode  int    `json:"exit_code"`
 	Truncated bool   `json:"truncated"`
 	TimedOut  bool   `json:"timed_out"`
